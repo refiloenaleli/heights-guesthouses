@@ -82,8 +82,8 @@ export function Footer() {
         </div>
 
         <div className="mt-12 border-t border-gold/10 pt-6 text-center text-xs text-warm-white/40">
-          © {new Date().getFullYear()} Greater Heights & New Heights Guest Houses. All rights
-          reserved.
+          <p>© 2026 Staywithheights Guesthouses. All Rights Reserved.</p>
+          <p>Website Designed &amp; Developed by Prime Edge</p>
         </div>
       </div>
     </footer>

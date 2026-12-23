@@ -4,12 +4,19 @@ import { MapPin, Star, Building2, Shield } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useGuestHouse, type GuestHouse } from "@/lib/guest-house-context";
 import { useSiteImage } from "@/lib/site-images-context";
-import ghExterior from "@/assets/gh-exterior.jpg";
-import nhExterior1 from "@/assets/nh-exterior1.jpg";
+import ghExterior from "@/assets/gh-exterior.webp";
+import nhExterior1 from "@/assets/nh-exterior1.webp";
 import ghLogo from "@/assets/gh-logo-transparent.png";
 import nhLogo from "@/assets/nh-logo-transparent.png";
+import { createPageHead } from "@/lib/site-seo";
 
 export const Route = createFileRoute("/")({
+  head: () =>
+    createPageHead(
+      "/",
+      "Greater Heights & New Heights Guest Houses | Maseru, Lesotho",
+      "Choose between Greater Heights and New Heights Guest Houses for welcoming accommodation, dining, and events in Maseru, Lesotho.",
+    ),
   component: PropertySelectPage,
 });
 
@@ -170,7 +177,7 @@ function PropertySelectPage() {
             </p>
           </div>
 
-          <div className="grid md:grid-cols-2 gap-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
             {properties.map((property, i) => (
               <motion.div
                 key={property.id}

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
+import { whatsappHref as createWhatsAppHref } from "@/lib/whatsapp";
 import {
   Check,
   ChevronLeft,
@@ -89,6 +90,7 @@ function buildConfirmationMessage(
     ``,
     `📅 Check-in: ${b.check_in} (from 2:00 PM)`,
     `📅 Check-out: ${b.check_out} (by 11:00 AM)`,
+    `🛏️ Rooms: ${b.rooms_count || 1} × ${b.room_type}`,
     `👥 Guests: ${b.guests_count}${nights > 0 ? ` · ${nights} night(s)` : ""}`,
     b.special_requests ? `📝 Special requests: ${b.special_requests}` : "",
     ``,
@@ -127,8 +129,7 @@ function emailHref(email: string, subject: string, body: string) {
 }
 
 function whatsappHref(phone: string, body: string) {
-  const digits = (phone || "").replace(/\D/g, "");
-  return `https://wa.me/${digits}?text=${encodeURIComponent(body)}`;
+  return createWhatsAppHref(phone, body);
 }
 
 function copyText(text: string) {
@@ -199,7 +200,7 @@ export function CalendarPanel({ house }: { house: string }) {
   (prices || []).forEach((p) => pricePerNight.set(p.room_type, parsePrice(p.price)));
 
   function barsForRoom(room: string) {
-    const bars: { booking: Booking; start: number; end: number }[] = [];
+    const bars: { booking: Booking; start: number; end: number; lane: number }[] = [];
     for (const b of bookings) {
       if (b.room_type !== room || b.status === "cancelled") continue;
       const ci = toDate(b.check_in);
@@ -208,18 +209,40 @@ export function CalendarPanel({ house }: { house: string }) {
       const s = ci < monthStart ? 1 : ci.getDate();
       const e = co > monthEnd ? dim : co.getDate() - 1;
       if (e < s) continue;
-      bars.push({ booking: b, start: s - 1, end: e - 1 });
+      bars.push({ booking: b, start: s - 1, end: e - 1, lane: 0 });
     }
     bars.sort((a, z) => a.start - z.start);
-    return bars;
+    const laneEnds: number[] = [];
+    return bars.map((bar) => {
+      let lane = laneEnds.findIndex((end) => end < bar.start);
+      if (lane === -1) {
+        lane = laneEnds.length;
+        laneEnds.push(bar.end);
+      } else {
+        laneEnds[lane] = bar.end;
+      }
+      return { ...bar, lane };
+    });
   }
 
   function estBill(b: Booking) {
-    return nightsBetween(b.check_in, b.check_out) * (pricePerNight.get(b.room_type) || 0);
+    return (
+      nightsBetween(b.check_in, b.check_out) *
+      (pricePerNight.get(b.room_type) || 0) *
+      (b.rooms_count || 1)
+    );
   }
 
   const updateStatus = async (id: string, status: string) => {
-    await supabase.from("bookings").update({ status }).eq("id", id);
+    if (status === "cancelled" && !window.confirm("Cancel or decline this booking?")) {
+      return;
+    }
+    const { error } = await supabase.from("bookings").update({ status }).eq("id", id);
+    if (error) {
+      window.alert(`Booking could not be updated: ${error.message}`);
+      return;
+    }
+    window.alert("Booking status updated.");
     await fetchData();
   };
 
@@ -332,7 +355,66 @@ export function CalendarPanel({ house }: { house: string }) {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="mb-4 space-y-3 md:hidden">
+          {Array.from({ length: dim }, (_, index) => {
+            const date = new Date(year, month, index + 1);
+            const key = dateKey(date);
+            const dayBookings = bookings.filter(
+              (booking) =>
+                booking.status !== "cancelled" &&
+                booking.check_in <= key &&
+                booking.check_out > key,
+            );
+            return (
+              <section key={key} className="rounded-xl border border-border bg-card p-3">
+                <h3 className="mb-2 text-sm font-semibold text-foreground">
+                  {date.toLocaleDateString(undefined, {
+                    weekday: "long",
+                    month: "long",
+                    day: "numeric",
+                  })}
+                  {key === today && (
+                    <span className="ml-2 rounded-full bg-gold/15 px-2 py-1 text-xs text-gold-dark">
+                      Today
+                    </span>
+                  )}
+                </h3>
+                {dayBookings.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No active bookings.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {dayBookings.map((booking) => (
+                      <li key={`${key}-${booking.id}`}>
+                        <button
+                          onClick={() => setSelected(booking)}
+                          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg bg-muted/60 px-3 text-left"
+                        >
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm font-medium text-foreground">
+                              {booking.guest_name}
+                            </span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {booking.room_type}
+                            </span>
+                          </span>
+                          <span className="shrink-0 text-xs capitalize text-muted-foreground">
+                            {booking.check_in === key
+                              ? "Arrival"
+                              : booking.check_out === key
+                                ? "Departure"
+                                : booking.status}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </div>
+
+        <div className="hidden overflow-x-auto md:block">
           <div className="flex min-w-[820px] flex-col">
             {/* header row */}
             <div
@@ -368,6 +450,7 @@ export function CalendarPanel({ house }: { house: string }) {
             {/* room rows */}
             {roomSet.map((room) => {
               const bars = barsForRoom(room);
+              const laneCount = Math.max(1, ...bars.map((bar) => bar.lane + 1));
               const roomToday =
                 isCurrentMonth &&
                 bars.some(
@@ -379,14 +462,14 @@ export function CalendarPanel({ house }: { house: string }) {
                   className="grid"
                   style={{
                     gridTemplateColumns: `minmax(150px, 210px) repeat(${dim}, minmax(42px, 1fr))`,
-                    gridTemplateRows: "minmax(34px, auto)",
+                    gridTemplateRows: `repeat(${laneCount}, minmax(44px, auto))`,
                   }}
                 >
                   <div
                     className={`flex items-center gap-1.5 px-2 py-1.5 text-xs font-semibold capitalize truncate ${
                       roomToday ? "text-gold-dark" : "text-foreground"
                     }`}
-                    style={{ gridColumn: 1, gridRow: 1 }}
+                    style={{ gridColumn: 1, gridRow: `1 / ${laneCount + 1}` }}
                   >
                     {room}
                     {roomToday && <span className="h-1.5 w-1.5 rounded-full bg-gold" />}
@@ -398,7 +481,7 @@ export function CalendarPanel({ house }: { house: string }) {
                       <div
                         key={i}
                         className={isToday ? "bg-gold/10" : "bg-charcoal/4"}
-                        style={{ gridColumn: i + 2, gridRow: 1 }}
+                        style={{ gridColumn: i + 2, gridRow: `1 / ${laneCount + 1}` }}
                       />
                     );
                   })}
@@ -407,9 +490,14 @@ export function CalendarPanel({ house }: { house: string }) {
                       key={bar.booking.id}
                       onClick={() => setSelected(bar.booking)}
                       title={`${bar.booking.guest_name} — ${bar.booking.check_in} → ${bar.booking.check_out} (${bar.booking.status})`}
-                      className={`h-full rounded-sm ${BLOCK_COLORS[bar.booking.status] || "bg-gray-400"}`}
-                      style={{ gridColumn: `${bar.start + 2} / ${bar.end + 3}`, gridRow: 1 }}
-                    />
+                      className={`min-h-11 overflow-hidden rounded-sm px-1 text-left text-xs font-medium text-white ${BLOCK_COLORS[bar.booking.status] || "bg-gray-500"}`}
+                      style={{
+                        gridColumn: `${bar.start + 2} / ${bar.end + 3}`,
+                        gridRow: bar.lane + 1,
+                      }}
+                    >
+                      <span className="block truncate">{bar.booking.guest_name}</span>
+                    </button>
                   ))}
                 </div>
               );
@@ -513,7 +601,8 @@ export function BookingDetailModal({
             <span className="text-muted-foreground">Property:</span> {label}
           </p>
           <p>
-            <span className="text-muted-foreground">Room:</span> {booking.room_type}
+            <span className="text-muted-foreground">Rooms:</span> {booking.rooms_count || 1} ×{" "}
+            {booking.room_type}
           </p>
           <p>
             <span className="text-muted-foreground">Stay:</span> {booking.check_in} →{" "}
@@ -787,7 +876,8 @@ export function GuestProfilesPanel({ house }: { house: string }) {
               <div className="mt-4 space-y-3">
                 {selectedGuest.map((b) => {
                   const nights = nightsBetween(b.check_in, b.check_out);
-                  const bill = nights * (pricePerNight.get(b.room_type) || 0);
+                  const bill =
+                    nights * (pricePerNight.get(b.room_type) || 0) * (b.rooms_count || 1);
                   return (
                     <div key={b.id} className="rounded-lg border border-border bg-charcoal/4 p-3">
                       <div className="flex items-center justify-between gap-2">
@@ -799,7 +889,8 @@ export function GuestProfilesPanel({ house }: { house: string }) {
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-muted-foreground">
-                        {b.check_in} → {b.check_out} · {b.guests_count} guest(s)
+                        {b.check_in} → {b.check_out} · {b.rooms_count || 1} room(s) ·{" "}
+                        {b.guests_count} guest(s)
                         {nights > 0 ? ` · ${nights} night(s)` : ""}
                         {bill > 0 ? ` · ${formatMoney(bill)}` : ""}
                       </p>

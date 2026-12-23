@@ -3,6 +3,7 @@ import { GuestHouseProvider, useGuestHouse } from "@/lib/guest-house-context";
 import { SiteImagesProvider } from "@/lib/site-images-context";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
+import { guestHouseStructuredData } from "@/lib/site-seo";
 
 import appCss from "../styles.css?url";
 
@@ -41,6 +42,7 @@ export const Route = createRootRoute({
           "Experience luxury accommodation at Greater Heights & New Heights Guest Houses in Lesotho. Modern rooms, fine dining, and exceptional hospitality.",
       },
       { name: "author", content: "Heights Guest Houses" },
+      { property: "og:site_name", content: "Greater Heights & New Heights Guest Houses" },
       { property: "og:title", content: "Greater Heights & New Heights Guest Houses" },
       { property: "og:description", content: "Luxury guest house accommodation in Lesotho" },
       { property: "og:type", content: "website" },
@@ -48,6 +50,12 @@ export const Route = createRootRoute({
     links: [
       { rel: "stylesheet", href: appCss },
       // ✅ NO favicon here at all
+    ],
+    scripts: [
+      {
+        type: "application/ld+json",
+        children: JSON.stringify(guestHouseStructuredData),
+      },
     ],
   }),
   component: RootComponent,

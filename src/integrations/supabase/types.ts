@@ -19,6 +19,8 @@ export type Database = {
           guest_phone: string;
           guests_count: number;
           id: string;
+          quoted_price: string | null;
+          rooms_count: number;
           room_type: string;
           special_requests: string | null;
           status: string;
@@ -34,6 +36,8 @@ export type Database = {
           guest_phone: string;
           guests_count?: number;
           id?: string;
+          quoted_price?: string | null;
+          rooms_count?: number;
           room_type: string;
           special_requests?: string | null;
           status?: string;
@@ -49,6 +53,8 @@ export type Database = {
           guest_phone?: string;
           guests_count?: number;
           id?: string;
+          quoted_price?: string | null;
+          rooms_count?: number;
           room_type?: string;
           special_requests?: string | null;
           status?: string;
@@ -305,6 +311,7 @@ export type Database = {
           id: string;
           price: string;
           price_note: string | null;
+          room_count: number;
           room_type: string;
           updated_at: string;
         };
@@ -319,6 +326,7 @@ export type Database = {
           id?: string;
           price: string;
           price_note?: string | null;
+          room_count?: number;
           room_type: string;
           updated_at?: string;
         };
@@ -333,6 +341,7 @@ export type Database = {
           id?: string;
           price?: string;
           price_note?: string | null;
+          room_count?: number;
           room_type?: string;
           updated_at?: string;
         };

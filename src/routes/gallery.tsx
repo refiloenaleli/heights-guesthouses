@@ -6,8 +6,15 @@ import { useGuestHouse } from "@/lib/guest-house-context";
 import { getPropertyGalleryImages } from "@/lib/site-gallery";
 import { useSiteImage, useSiteImageSet } from "@/lib/site-images-context";
 import { supabase } from "@/integrations/supabase/client";
+import { createPageHead } from "@/lib/site-seo";
 
 export const Route = createFileRoute("/gallery")({
+  head: () =>
+    createPageHead(
+      "/gallery",
+      "Photo Gallery | Heights Guest Houses, Maseru",
+      "View rooms, dining spaces, and property photos from Greater Heights and New Heights Guest Houses.",
+    ),
   component: GalleryPage,
 });
 
@@ -48,26 +55,42 @@ function GalleryPage() {
 
   useEffect(() => {
     let ignore = false;
-    supabase
-      .from("gallery_images")
-      .select("image_url, alt_text, category, guest_house")
-      .eq("guest_house", activeHouse)
-      .order("display_order")
-      .then(({ data, error }) => {
+    const cacheKey = `heights-gallery-images-v1:${activeHouse}`;
+    setUploadedImages([]);
+    try {
+      const cached = window.localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed: unknown = JSON.parse(cached);
+        if (Array.isArray(parsed)) setUploadedImages(parsed as GalleryImage[]);
+      }
+    } catch (cacheError) {
+      console.warn("Could not load cached gallery photos:", cacheError);
+    }
+
+    const refresh = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("gallery_images")
+          .select("image_url, alt_text, category, guest_house")
+          .eq("guest_house", activeHouse)
+          .order("display_order");
         if (ignore) return;
-        if (error || !data?.length) {
-          setUploadedImages([]);
+        if (error) {
+          console.warn("Could not refresh gallery photos:", error.message);
           return;
         }
-
-        setUploadedImages(
-          data.map((image) => ({
-            src: image.image_url,
-            alt: `${image.guest_house === "greater-heights" ? "Greater Heights" : "New Heights"} — ${image.alt_text || "Gallery image"}`,
-            category: normalizeGalleryCategory(image.category),
-          })),
-        );
-      });
+        const rows = (data || []).map((image) => ({
+          src: image.image_url,
+          alt: `${image.guest_house === "greater-heights" ? "Greater Heights" : "New Heights"} — ${image.alt_text || "Gallery image"}`,
+          category: normalizeGalleryCategory(image.category),
+        }));
+        setUploadedImages(rows);
+        window.localStorage.setItem(cacheKey, JSON.stringify(rows));
+      } catch (networkError) {
+        if (!ignore) console.error("Could not refresh gallery photos:", networkError);
+      }
+    };
+    void refresh();
 
     return () => {
       ignore = true;

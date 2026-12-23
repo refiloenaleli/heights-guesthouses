@@ -6,11 +6,12 @@ import { useSiteImage, useSiteImageSet } from "@/lib/site-images-context";
 import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 import { ChevronLeft, ChevronRight, Download, X, ArrowLeft } from "lucide-react";
-import diningInterior from "@/assets/dining.jpg";
-import ghOutdoorDining from "@/assets/gh-outdoor-dining.jpg";
-import ghDining from "@/assets/gh-dining.jpg";
-import nhDining2 from "@/assets/nh-dining2.jpg";
-import nhDining1 from "@/assets/nh-dining1.jpg";
+import diningInterior from "@/assets/dining.webp";
+import ghOutdoorDining from "@/assets/gh-outdoor-dining.webp";
+import ghDining from "@/assets/gh-dining.webp";
+import nhDining2 from "@/assets/nh-dining2.webp";
+import nhDining1 from "@/assets/nh-dining1.webp";
+import { createPageHead } from "@/lib/site-seo";
 
 type MenuItem = Tables<"menu_items">;
 type DiningBanner = Tables<"dining_banners">;
@@ -128,12 +129,18 @@ function getFallbackMenu(guestHouse: string): MenuItem[] {
 }
 
 export const Route = createFileRoute("/dining")({
+  head: () =>
+    createPageHead(
+      "/dining",
+      "Dining & Menus | Heights Guest Houses, Maseru",
+      "Explore dining, menus, and food at Greater Heights and New Heights Guest Houses in Maseru, Lesotho.",
+    ),
   component: DiningPage,
 });
 
 function DiningPage() {
   const { houseName, activeHouse } = useGuestHouse();
-  const [menuItems, setMenuItems] = useState<MenuItem[]>(() => getFallbackMenu(activeHouse));
+  const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [usingSampleMenu, setUsingSampleMenu] = useState(true);
   const [banners, setBanners] = useState<DiningBanner[]>([]);
   const [currentBannerIndex, setCurrentBannerIndex] = useState(0);
@@ -147,22 +154,47 @@ function DiningPage() {
 
   useEffect(() => {
     let cancelled = false;
-    setMenuItems(getFallbackMenu(activeHouse));
+    const cacheKey = `heights-menu-items-v1:${activeHouse}`;
+    setMenuItems([]);
     setUsingSampleMenu(true);
-    Promise.resolve(
-      supabase
-        .from("menu_items")
-        .select("*")
-        .eq("guest_house", activeHouse)
-        .order("display_order")
-        .then(({ data, error }) => {
-          if (cancelled || error || !data?.length) return;
-          const availableItems = data.filter((item) => item.is_available);
-          if (!availableItems.length) return;
-          setMenuItems(availableItems);
+    try {
+      const cached = window.localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed: unknown = JSON.parse(cached);
+        if (Array.isArray(parsed)) {
+          setMenuItems(parsed as MenuItem[]);
           setUsingSampleMenu(false);
-        }),
-    ).catch(() => undefined);
+        }
+      }
+    } catch (cacheError) {
+      console.warn("Could not load cached menu items:", cacheError);
+    }
+
+    const refresh = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("menu_items")
+          .select("*")
+          .eq("guest_house", activeHouse)
+          .order("display_order");
+        if (cancelled) return;
+        if (error) {
+          console.warn("Could not refresh menu items:", error.message);
+          if (!window.localStorage.getItem(cacheKey)) setMenuItems(getFallbackMenu(activeHouse));
+          return;
+        }
+        const availableItems = (data || []).filter((item) => item.is_available);
+        setMenuItems(availableItems.length ? availableItems : data?.length ? [] : getFallbackMenu(activeHouse));
+        setUsingSampleMenu(!data?.length);
+        window.localStorage.setItem(cacheKey, JSON.stringify(availableItems));
+      } catch (networkError) {
+        if (!cancelled) {
+          console.error("Could not refresh menu items:", networkError);
+          if (!window.localStorage.getItem(cacheKey)) setMenuItems(getFallbackMenu(activeHouse));
+        }
+      }
+    };
+    void refresh();
 
     return () => {
       cancelled = true;
@@ -171,30 +203,60 @@ function DiningPage() {
 
   useEffect(() => {
     let cancelled = false;
+    const bannersCacheKey = `heights-dining-banners-v1:${activeHouse}`;
+    const menuImagesCacheKey = `heights-dining-menu-images-v1:${activeHouse}`;
+    setBanners([]);
+    setMenuImages([]);
+    try {
+      const cachedBanners = window.localStorage.getItem(bannersCacheKey);
+      const cachedMenuImages = window.localStorage.getItem(menuImagesCacheKey);
+      if (cachedBanners) {
+        const parsed: unknown = JSON.parse(cachedBanners);
+        if (Array.isArray(parsed)) setBanners(parsed as DiningBanner[]);
+      }
+      if (cachedMenuImages) {
+        const parsed: unknown = JSON.parse(cachedMenuImages);
+        if (Array.isArray(parsed)) setMenuImages(parsed as MenuImage[]);
+      }
+    } catch (cacheError) {
+      console.warn("Could not load cached dining photos:", cacheError);
+    }
 
-    // Fetch dining banners
-    supabase
-      .from("dining_banners")
-      .select("*")
-      .eq("guest_house", activeHouse)
-      .eq("is_active", true)
-      .order("display_order")
-      .then(({ data }) => {
-        if (cancelled) return;
-        setBanners(data || []);
-        // Reset index so a stale index can never point past the new list
+    const refreshDiningImages = async () => {
+      const [bannerResult, menuResult] = await Promise.all([
+        supabase
+          .from("dining_banners")
+          .select("*")
+          .eq("guest_house", activeHouse)
+          .eq("is_active", true)
+          .order("display_order"),
+        supabase
+          .from("menu_images")
+          .select("*")
+          .eq("guest_house", activeHouse)
+          .eq("is_active", true)
+          .order("created_at", { ascending: false }),
+      ]);
+      if (cancelled) return;
+      if (bannerResult.error) {
+        console.warn("Could not refresh dining banners:", bannerResult.error.message);
+      } else {
+        const rows = bannerResult.data || [];
+        setBanners(rows);
         setCurrentBannerIndex(0);
-      });
-
-    supabase
-      .from("menu_images")
-      .select("*")
-      .eq("guest_house", activeHouse)
-      .eq("is_active", true)
-      .order("created_at", { ascending: false })
-      .then(({ data }) => {
-        if (!cancelled) setMenuImages(data || []);
-      });
+        window.localStorage.setItem(bannersCacheKey, JSON.stringify(rows));
+      }
+      if (menuResult.error) {
+        console.warn("Could not refresh menu photos:", menuResult.error.message);
+      } else {
+        const rows = menuResult.data || [];
+        setMenuImages(rows);
+        window.localStorage.setItem(menuImagesCacheKey, JSON.stringify(rows));
+      }
+    };
+    void refreshDiningImages().catch((networkError) => {
+      if (!cancelled) console.error("Could not refresh dining photos:", networkError);
+    });
 
     return () => {
       cancelled = true;

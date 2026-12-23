@@ -15,6 +15,9 @@ import {
   Upload,
   Trash2,
   Settings,
+  LayoutDashboard,
+  Mail,
+  MoreHorizontal,
   Send,
   Users,
   Home,
@@ -29,34 +32,39 @@ import {
   ChevronDown,
 } from "lucide-react";
 import { CalendarPanel, GuestProfilesPanel, MessagingPanel } from "./booking-tracker";
+import { BookingsPanel, ReviewsPanel } from "@/components/admin/BookingPanels";
+import { TodayPanel } from "@/components/admin/TodayPanel";
+import { ContactInboxPanel } from "@/components/admin/ContactInboxPanel";
+import { optimizeImageFile, optimizeStoredImageInPlace } from "@/lib/image-optimization";
+import { PricesPanel } from "@/components/admin/PricesPanel";
 import { getPropertyGalleryImages } from "@/lib/site-gallery";
 import type { GuestHouse } from "@/lib/guest-house-context";
-import ghExterior from "@/assets/gh-exterior.jpg";
-import nhExterior1 from "@/assets/nh-exterior1.jpg";
+import ghExterior from "@/assets/gh-exterior.webp";
+import nhExterior1 from "@/assets/nh-exterior1.webp";
 import ghLogo from "@/assets/gh-logo-transparent.png";
 import nhLogo from "@/assets/nh-logo-transparent.png";
-import ghCoupleRoom from "@/assets/gh-couple-room.jpg";
-import ghSingleRoom from "@/assets/gh-single-room.jpg";
-import ghSharingRoom from "@/assets/gh-sharing-room.jpg";
-import nhCoupleRoom from "@/assets/nh-couple-room.jpg";
-import nhSingleRoom from "@/assets/nh-single-room.jpg";
-import nhSharingRoom from "@/assets/nh-sharing-room.jpg";
-import ghOutdoorDining from "@/assets/gh-outdoor-dining.jpg";
-import nhDining2 from "@/assets/nh-dining2.jpg";
-import ghDining from "@/assets/gh-dining.jpg";
-import nhDining1 from "@/assets/nh-dining1.jpg";
-import diningInterior from "@/assets/dining.jpg";
+import ghCoupleRoom from "@/assets/gh-couple-room.webp";
+import ghSingleRoom from "@/assets/gh-single-room.webp";
+import ghSharingRoom from "@/assets/gh-sharing-room.webp";
+import nhCoupleRoom from "@/assets/nh-couple-room.webp";
+import nhSingleRoom from "@/assets/nh-single-room.webp";
+import nhSharingRoom from "@/assets/nh-sharing-room.webp";
+import ghOutdoorDining from "@/assets/gh-outdoor-dining.webp";
+import nhDining2 from "@/assets/nh-dining2.webp";
+import ghDining from "@/assets/gh-dining.webp";
+import nhDining1 from "@/assets/nh-dining1.webp";
+import diningInterior from "@/assets/dining.webp";
 
-type Booking = Tables<"bookings">;
-type Review = Tables<"reviews">;
 type GalleryImage = Tables<"gallery_images">;
 type ContactSettings = Tables<"contact_settings">;
 type Promotion = Tables<"promotions">;
 type MenuItem = Tables<"menu_items">;
-type RoomPrice = Tables<"room_prices">;
 type RoomImage = Tables<"room_images">;
 type DiningBanner = Tables<"dining_banners">;
 type MenuImageRow = Tables<"menu_images">;
+
+const GALLERY_CATEGORY_OPTIONS = ["Exterior", "Interior", "Rooms", "Dining"] as const;
+type GalleryUploadCategory = (typeof GALLERY_CATEGORY_OPTIONS)[number];
 
 const EDITABLE_ROOM_TYPES = [
   "Single Room",
@@ -83,6 +91,12 @@ const DEFAULT_ROOM_IMAGE_BY_HOUSE: Record<string, Record<string, string>> = {
 };
 
 export const Route = createFileRoute("/admin/dashboard")({
+  head: () => ({
+    meta: [
+      { title: "Admin Dashboard | Heights Guest Houses" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: AdminDashboard,
   beforeLoad: async () => {
     const { data: sessionData, error } = await supabase.auth.getSession();
@@ -102,11 +116,13 @@ export const Route = createFileRoute("/admin/dashboard")({
 });
 
 type Tab =
+  | "today"
   | "b-calendar"
   | "bookings"
   | "b-guests"
   | "b-messaging"
   | "reviews"
+  | "inbox"
   | "contacts"
   | "promotions"
   | "menus"
@@ -116,7 +132,9 @@ type Tab =
 type ImageCategory = "pages" | "dining" | "rooms" | "logos" | "gallery";
 
 function AdminDashboard() {
-  const [activeTab, setActiveTab] = useState<Tab>("b-calendar");
+  const [activeTab, setActiveTab] = useState<Tab>("today");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [addBookingRequest, setAddBookingRequest] = useState(0);
   const [activeImageCategory, setActiveImageCategory] = useState<ImageCategory>("pages");
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [selectedHouse, setSelectedHouse] = useState<"greater-heights" | "new-heights">(
@@ -170,11 +188,16 @@ function AdminDashboard() {
       </div>
     );
 
-  const guestTabs: { key: Tab; label: string; icon: typeof CalendarDays }[] = [
+  const primaryTabs: { key: Tab; label: string; icon: typeof CalendarDays }[] = [
+    { key: "today", label: "Today", icon: LayoutDashboard },
+    { key: "bookings", label: "Bookings", icon: CalendarRange },
     { key: "b-calendar", label: "Calendar", icon: CalendarDays },
-    { key: "bookings", label: "All Bookings", icon: CalendarRange },
+  ];
+
+  const guestTabs: { key: Tab; label: string; icon: typeof CalendarDays }[] = [
     { key: "b-guests", label: "Guest Profiles", icon: Users },
     { key: "b-messaging", label: "Messages", icon: Send },
+    { key: "inbox", label: "Inbox", icon: Mail },
   ];
 
   const contentTabs: { key: Tab; label: string; icon: typeof CalendarDays }[] = [
@@ -186,122 +209,130 @@ function AdminDashboard() {
     { key: "images", label: "Images", icon: Image },
   ];
 
-  const tabs = [...guestTabs, ...contentTabs];
-  const renderTab = (tab: { key: Tab; label: string; icon: typeof CalendarDays }) => {
+  const tabs = [...primaryTabs, ...guestTabs, ...contentTabs];
+  const renderTab = (
+    tab: { key: Tab; label: string; icon: typeof CalendarDays },
+    mobile = false,
+  ) => {
     const Icon = tab.icon;
     const isActive = activeTab === tab.key;
     return (
       <button
         key={tab.key}
-        onClick={() => setActiveTab(tab.key)}
-        className={`flex items-center gap-2 rounded-2xl border px-4 py-3 text-[10px] font-semibold uppercase tracking-[0.18em] transition-all whitespace-nowrap ${
+        onClick={() => {
+          setActiveTab(tab.key);
+          setMoreOpen(false);
+        }}
+        aria-current={isActive ? "page" : undefined}
+        className={`flex min-h-11 items-center gap-2 rounded-xl border px-3 text-sm font-medium transition-colors ${
           isActive
-            ? "border-gold/40 bg-gold-dark text-warm-white shadow-md shadow-gold/15"
+            ? "border-gold/40 bg-gold-dark text-warm-white"
             : "border-transparent bg-transparent text-muted-foreground hover:border-border hover:bg-muted hover:text-foreground"
+        } ${
+          mobile
+            ? "min-w-0 flex-1 flex-col justify-center gap-0.5 px-1 text-xs"
+            : "w-full justify-start"
         }`}
       >
-        <Icon className="h-4 w-4" />
-        {tab.label}
+        <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+        <span className={mobile ? "whitespace-nowrap" : undefined}>{tab.label}</span>
       </button>
     );
   };
 
   const selectedHouseLabel =
     selectedHouse === "greater-heights" ? "Greater Heights" : "New Heights";
-  const activeTabLabel = tabs.find((tab) => tab.key === activeTab)?.label || "Dashboard";
+  const activeTabLabel = tabs.find((tab) => tab.key === activeTab)?.label || "Today";
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(183,144,82,0.12),_transparent_35%),var(--color-background)] -mt-[88px] pt-[88px]">
-      <div className="mx-auto max-w-7xl px-4 py-6">
-        <header className="rounded-[28px] border border-border/80 bg-charcoal text-warm-white shadow-[0_24px_70px_rgba(17,17,17,0.18)]">
-          <div className="flex flex-col gap-4 px-5 py-5 md:flex-row md:items-center md:justify-between md:px-6">
-            <div className="flex items-center gap-4">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gold/15 text-gold-light ring-1 ring-gold/25">
-                <Settings className="h-5 w-5" />
-              </div>
-              <div>
-                <p className="text-[10px] uppercase tracking-[0.26em] text-gold-light/80">
-                  Control centre
-                </p>
-                <h1 className="font-heading text-2xl text-warm-white">Admin Dashboard</h1>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="flex items-center gap-2 rounded-full border border-gold/25 bg-charcoal-light/80 px-3 py-2 text-xs text-warm-white/80">
-                <span className="text-[10px] uppercase tracking-[0.18em] text-gold-light/75">
-                  Property
-                </span>
-                <select
-                  value={selectedHouse}
-                  onChange={(e) =>
-                    setSelectedHouse(e.target.value as "greater-heights" | "new-heights")
-                  }
-                  className="bg-transparent pr-2 font-medium text-warm-white outline-none"
-                >
-                  <option value="greater-heights" className="text-charcoal">
-                    Greater Heights
-                  </option>
-                  <option value="new-heights" className="text-charcoal">
-                    New Heights
-                  </option>
-                </select>
-              </label>
-
-              <Link
-                to="/home"
-                className="inline-flex items-center gap-2 rounded-full border border-gold/25 bg-gold/10 px-3 py-2 text-xs font-medium text-gold-light transition hover:bg-gold/15"
-              >
-                <Home className="h-3 w-3" /> View site
-              </Link>
-              <button
-                onClick={handleLogout}
-                className="inline-flex items-center gap-2 rounded-full border border-warm-white/15 bg-warm-white/5 px-3 py-2 text-xs font-medium text-warm-white/75 transition hover:bg-warm-white/10 hover:text-warm-white"
-              >
-                <LogOut className="h-3 w-3" /> Logout
-              </button>
-            </div>
-          </div>
-        </header>
-
-        <div className="mt-6 rounded-[24px] border border-border/80 bg-card/80 p-2 shadow-[0_18px_40px_rgba(30,30,30,0.06)] backdrop-blur-sm">
-          <div className="overflow-x-auto">
-            <div className="flex flex-col gap-3">
-              <div>
-                <p className="mb-1.5 pl-2 text-[9px] font-semibold uppercase tracking-[0.22em] text-gold-dark">
-                  Booking & Guest Tracker
-                </p>
-                <div className="flex min-w-max gap-2">{guestTabs.map(renderTab)}</div>
-              </div>
-              <div>
-                <p className="mb-1.5 pl-2 text-[9px] font-semibold uppercase tracking-[0.22em] text-muted-foreground">
-                  Content Manager
-                </p>
-                <div className="flex min-w-max gap-2">{contentTabs.map(renderTab)}</div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="mt-6 rounded-[28px] border border-border/80 bg-card shadow-[0_24px_70px_rgba(26,26,26,0.07)]">
-          <div className="flex flex-col gap-3 border-b border-border px-5 py-5 md:flex-row md:items-center md:justify-between md:px-6">
+    <div className="admin-dashboard min-h-screen bg-[radial-gradient(circle_at_top,_rgba(183,144,82,0.12),_transparent_35%),var(--color-background)] -mt-[88px] pt-[88px]">
+      <div className="mx-auto grid max-w-[1600px] gap-5 px-3 py-4 sm:px-5 lg:grid-cols-[250px_minmax(0,1fr)] lg:gap-6 lg:px-6">
+        <aside className="sticky top-4 hidden h-[calc(100vh-2rem)] flex-col rounded-3xl border border-border/80 bg-card p-4 shadow-lg lg:flex">
+          <div className="mb-5 flex items-center gap-3 px-2 py-2">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-charcoal text-gold-light">
+              <Settings className="h-5 w-5" aria-hidden="true" />
+            </span>
             <div>
-              <p className="text-[10px] uppercase tracking-[0.24em] text-muted-foreground">
-                Active section
-              </p>
-              <h2 className="mt-1 font-heading text-2xl text-foreground">{activeTabLabel}</h2>
-            </div>
-            <div className="inline-flex items-center gap-2 rounded-full border border-gold/15 bg-gold/8 px-3 py-2 text-xs font-medium text-gold-dark">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-              {selectedHouseLabel}
+              <p className="font-heading text-lg text-foreground">Heights</p>
+              <p className="text-xs text-muted-foreground">Guest house admin</p>
             </div>
           </div>
+          <nav aria-label="Dashboard sections" className="flex-1 space-y-1 overflow-y-auto">
+            {primaryTabs.map((tab) => renderTab(tab))}
+            <p className="px-3 pb-1 pt-5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Guest management
+            </p>
+            {guestTabs.map((tab) => renderTab(tab))}
+            <p className="px-3 pb-1 pt-5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Website content
+            </p>
+            {contentTabs.map((tab) => renderTab(tab))}
+          </nav>
+          <button
+            onClick={handleLogout}
+            className="mt-4 inline-flex min-h-11 items-center gap-2 rounded-xl border border-border px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <LogOut className="h-4 w-4" /> Log out
+          </button>
+        </aside>
 
-          <div className="p-5 md:p-6">
+        <main className="min-w-0 pb-24 lg:pb-5">
+          <header className="rounded-3xl border border-border/80 bg-charcoal text-warm-white shadow-[0_24px_70px_rgba(17,17,17,0.18)]">
+            <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5 md:flex-row md:items-center md:justify-between">
+              <div>
+                <p className="text-xs uppercase tracking-[0.2em] text-gold-light/80">
+                  {selectedHouseLabel}
+                </p>
+                <h1 className="mt-1 font-heading text-2xl text-warm-white">{activeTabLabel}</h1>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="flex min-h-11 items-center gap-2 rounded-xl border border-gold/25 bg-charcoal-light/80 px-3 text-sm text-warm-white/90">
+                  <span className="text-xs text-gold-light/80">Property</span>
+                  <select
+                    value={selectedHouse}
+                    onChange={(e) =>
+                      setSelectedHouse(e.target.value as "greater-heights" | "new-heights")
+                    }
+                    className="max-w-40 bg-transparent pr-1 font-medium text-warm-white outline-none"
+                  >
+                    <option value="greater-heights" className="text-charcoal">
+                      Greater Heights
+                    </option>
+                    <option value="new-heights" className="text-charcoal">
+                      New Heights
+                    </option>
+                  </select>
+                </label>
+                <Link
+                  to="/home"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-gold/25 bg-gold/10 px-3 text-sm font-medium text-gold-light transition hover:bg-gold/15"
+                >
+                  <Home className="h-4 w-4" /> View site
+                </Link>
+                {activeTab === "today" && (
+                  <button
+                    onClick={() => {
+                      setActiveTab("bookings");
+                      setAddBookingRequest((request) => request + 1);
+                    }}
+                    className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-gold-dark px-4 text-sm font-semibold text-warm-white"
+                  >
+                    <Plus className="h-4 w-4" /> Add booking
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          <section className="mt-5 min-w-0 rounded-3xl border border-border/80 bg-card p-4 shadow-[0_24px_70px_rgba(26,26,26,0.07)] sm:p-6">
             {activeTab === "b-calendar" && <CalendarPanel house={selectedHouse} />}
-            {activeTab === "bookings" && <BookingsPanel house={selectedHouse} />}
+            {activeTab === "bookings" && (
+              <BookingsPanel house={selectedHouse} openAddRequest={addBookingRequest} />
+            )}
+            {activeTab === "today" && <TodayPanel house={selectedHouse} />}
             {activeTab === "b-guests" && <GuestProfilesPanel house={selectedHouse} />}
             {activeTab === "b-messaging" && <MessagingPanel house={selectedHouse} />}
+            {activeTab === "inbox" && <ContactInboxPanel house={selectedHouse} />}
             {activeTab === "reviews" && <ReviewsPanel house={selectedHouse} />}
             {activeTab === "contacts" && <ContactsPanel house={selectedHouse} />}
             {activeTab === "promotions" && <PromotionsPanel house={selectedHouse} />}
@@ -314,9 +345,32 @@ function AdminDashboard() {
                 onCategoryChange={setActiveImageCategory}
               />
             )}
-          </div>
-        </div>
+          </section>
+        </main>
       </div>
+      <nav
+        aria-label="Main dashboard navigation"
+        className="fixed inset-x-0 bottom-0 z-50 border-t border-border bg-card/95 px-2 pb-[env(safe-area-inset-bottom)] pt-2 shadow-[0_-8px_30px_rgba(0,0,0,0.12)] backdrop-blur lg:hidden"
+      >
+        {moreOpen && (
+          <div className="absolute inset-x-3 bottom-[calc(100%+0.5rem)] max-h-[65vh] overflow-y-auto rounded-2xl border border-border bg-card p-3 shadow-xl">
+            <div className="grid grid-cols-2 gap-2">
+              {[...guestTabs, ...contentTabs].map((tab) => renderTab(tab, true))}
+            </div>
+          </div>
+        )}
+        <div className="mx-auto flex max-w-lg items-stretch justify-around gap-1">
+          {primaryTabs.map((tab) => renderTab(tab, true))}
+          <button
+            onClick={() => setMoreOpen((open) => !open)}
+            aria-expanded={moreOpen}
+            className="flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-xs text-muted-foreground"
+          >
+            <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
+            <span>More</span>
+          </button>
+        </div>
+      </nav>
     </div>
   );
 }
@@ -331,6 +385,7 @@ function ImageManagementPanel({
   onCategoryChange: (category: ImageCategory) => void;
 }) {
   const [diningSection, setDiningSection] = useState<"meals" | "banners" | "menus">("meals");
+  const [optimizingExisting, setOptimizingExisting] = useState(false);
   const categories: { key: ImageCategory; label: string; icon: typeof Image }[] = [
     { key: "pages", label: "Page Images", icon: Home },
     { key: "dining", label: "Dining", icon: UtensilsCrossed },
@@ -339,8 +394,116 @@ function ImageManagementPanel({
     { key: "gallery", label: "Gallery", icon: Image },
   ];
 
+  const configuredSupabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+  const configuredTestUrl = import.meta.env.VITE_TEST_SUPABASE_URL;
+  const canOptimizeTestCopy =
+    import.meta.env.DEV &&
+    import.meta.env.VITE_ALLOW_TEST_MEDIA_OPTIMIZATION === "true" &&
+    !!configuredSupabaseUrl &&
+    !!configuredTestUrl &&
+    new URL(configuredSupabaseUrl).origin === new URL(configuredTestUrl).origin;
+
+  const optimizeExistingPhotos = async () => {
+    if (!canOptimizeTestCopy) return;
+    if (
+      !window.confirm(
+        "Optimize existing uploaded photos in the configured TEST database copy? This overwrites image bytes in place and updates image links to refresh caches.",
+      )
+    ) {
+      return;
+    }
+
+    setOptimizingExisting(true);
+    const results = await Promise.all([
+      supabase.from("gallery_images").select("image_url"),
+      supabase.from("room_images").select("image_url"),
+      supabase.from("site_images").select("image_url"),
+      supabase.from("dining_banners").select("image_url"),
+      supabase.from("menu_images").select("image_url"),
+      supabase.from("menu_items").select("image_url"),
+      supabase.from("promotions").select("image_url"),
+    ]);
+    const queryError = results.find((result) => result.error)?.error;
+    if (queryError) {
+      alert(`Existing image links could not be loaded: ${queryError.message}`);
+      setOptimizingExisting(false);
+      return;
+    }
+
+    const urls = Array.from(
+      new Set(
+        results.flatMap((result) =>
+          (result.data || [])
+            .map((row) => row.image_url)
+            .filter((url): url is string => typeof url === "string" && url.length > 0),
+        ),
+      ),
+    );
+    let optimizedCount = 0;
+    let skippedCount = 0;
+    const failures: string[] = [];
+
+    for (const url of urls) {
+      try {
+        const updated = await optimizeStoredImageInPlace(url);
+        if (!updated) {
+          skippedCount += 1;
+          continue;
+        }
+        const refreshedUrl = new URL(url);
+        refreshedUrl.searchParams.set("v", String(Date.now()));
+        const nextUrl = refreshedUrl.toString();
+        const updateResults = await Promise.all([
+          supabase.from("gallery_images").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("room_images").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("site_images").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("dining_banners").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("menu_images").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("menu_items").update({ image_url: nextUrl }).eq("image_url", url),
+          supabase.from("promotions").update({ image_url: nextUrl }).eq("image_url", url),
+        ]);
+        const updateError = updateResults.find((result) => result.error)?.error;
+        if (updateError) {
+          failures.push(`${url}: ${updateError.message}`);
+        } else {
+          optimizedCount += 1;
+        }
+      } catch (error) {
+        failures.push(
+          `${url}: ${error instanceof Error ? error.message : "Image optimization failed."}`,
+        );
+      }
+    }
+
+    setOptimizingExisting(false);
+    if (failures.length > 0) {
+      alert(
+        `Optimized ${optimizedCount} image(s), skipped ${skippedCount}, and had ${failures.length} failure(s).\n${failures.slice(0, 3).join("\n")}`,
+      );
+    } else {
+      alert(`Optimized ${optimizedCount} image(s); ${skippedCount} needed no conversion.`);
+    }
+    window.dispatchEvent(new Event("site-images-updated"));
+  };
+
   return (
     <div>
+      {canOptimizeTestCopy && (
+        <div className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/5 p-4">
+          <p className="text-sm text-foreground">
+            Existing uploaded photos can be resized in place on the explicitly configured test copy.
+            Storage object paths are preserved.
+          </p>
+          <button
+            type="button"
+            disabled={optimizingExisting}
+            onClick={() => void optimizeExistingPhotos()}
+            className="mt-3 min-h-11 rounded-lg bg-gold-dark px-4 text-sm font-semibold text-white disabled:opacity-60"
+          >
+            {optimizingExisting ? "Optimizing photos…" : "Optimize existing photos on test copy"}
+          </button>
+        </div>
+      )}
       <nav
         aria-label="Image categories"
         className="mb-6 flex flex-wrap gap-2 border-b border-border pb-4"
@@ -408,183 +571,6 @@ function ImageManagementPanel({
   );
 }
 
-/* ==================== BOOKINGS ==================== */
-function BookingsPanel({ house }: { house: string }) {
-  const [bookings, setBookings] = useState<Booking[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetch = useCallback(async () => {
-    setLoading(true);
-    const { data } = await supabase
-      .from("bookings")
-      .select("*")
-      .eq("guest_house", house)
-      .order("created_at", { ascending: false });
-    setBookings(data || []);
-    setLoading(false);
-  }, [house]);
-  useEffect(() => {
-    fetch();
-  }, [fetch]);
-
-  const updateStatus = async (id: string, status: string) => {
-    await supabase.from("bookings").update({ status }).eq("id", id);
-    fetch();
-  };
-
-  if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
-  return (
-    <div>
-      <h2 className="font-heading text-2xl text-foreground mb-6">Manage Bookings</h2>
-      {bookings.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No bookings yet.</p>
-      ) : (
-        <div className="space-y-4">
-          {bookings.map((b) => (
-            <div
-              key={b.id}
-              className="bg-card border border-border p-5 flex flex-col md:flex-row md:items-center gap-4"
-            >
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <Users className="h-4 w-4 text-gold-dark" />
-                  <h3 className="text-sm font-semibold text-foreground">{b.guest_name}</h3>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 uppercase tracking-wider font-medium ${b.status === "confirmed" ? "bg-green-100 text-green-700" : b.status === "cancelled" ? "bg-red-100 text-red-700" : b.status === "completed" ? "bg-blue-100 text-blue-700" : "bg-yellow-100 text-yellow-700"}`}
-                  >
-                    {b.status}
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {b.room_type} · {b.guests_count} guest(s) · {b.check_in} → {b.check_out}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  📧 {b.guest_email} · 📞 {b.guest_phone}
-                </p>
-                {b.special_requests && (
-                  <p className="text-xs text-muted-foreground mt-1 italic">
-                    "{b.special_requests}"
-                  </p>
-                )}
-              </div>
-              <div className="flex gap-2 shrink-0">
-                {b.status === "pending" && (
-                  <>
-                    <button
-                      onClick={() => updateStatus(b.id, "confirmed")}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-green-600 text-white text-xs"
-                    >
-                      <Check className="h-3 w-3" /> Confirm
-                    </button>
-                    <button
-                      onClick={() => updateStatus(b.id, "cancelled")}
-                      className="flex items-center gap-1 px-3 py-1.5 bg-red-600 text-white text-xs"
-                    >
-                      <X className="h-3 w-3" /> Cancel
-                    </button>
-                  </>
-                )}
-                {b.status === "confirmed" && (
-                  <button
-                    onClick={() => updateStatus(b.id, "completed")}
-                    className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white text-xs"
-                  >
-                    <Check className="h-3 w-3" /> Complete
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ==================== REVIEWS ==================== */
-function ReviewsPanel({ house }: { house: string }) {
-  const [reviews, setReviews] = useState<Review[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    const { data } = await supabase
-      .from("reviews")
-      .select("*")
-      .eq("guest_house", house)
-      .order("created_at", { ascending: false });
-    setReviews(data || []);
-    setLoading(false);
-  }, [house]);
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  const toggleApproval = async (id: string, current: boolean) => {
-    await supabase.from("reviews").update({ is_approved: !current }).eq("id", id);
-    fetchData();
-  };
-  const deleteReview = async (id: string) => {
-    await supabase.from("reviews").delete().eq("id", id);
-    fetchData();
-  };
-
-  if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
-  return (
-    <div>
-      <h2 className="font-heading text-2xl text-foreground mb-6">Manage Reviews</h2>
-      {reviews.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No reviews yet.</p>
-      ) : (
-        <div className="space-y-4">
-          {reviews.map((r) => (
-            <div key={r.id} className="bg-card border border-border p-5">
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-semibold text-foreground">{r.reviewer_name}</h3>
-                  <div className="flex gap-0.5">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <Star
-                        key={i}
-                        className={`h-3 w-3 ${i <= r.rating ? "fill-gold text-gold" : "text-border"}`}
-                      />
-                    ))}
-                  </div>
-                  <span
-                    className={`text-[10px] px-2 py-0.5 uppercase tracking-wider ${r.is_approved ? "bg-green-100 text-green-700" : "bg-yellow-100 text-yellow-700"}`}
-                  >
-                    {r.is_approved ? "Approved" : "Pending"}
-                  </span>
-                </div>
-              </div>
-              <p className="text-sm text-muted-foreground mb-3">{r.comment}</p>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => toggleApproval(r.id, r.is_approved)}
-                  className={`text-xs px-3 py-1.5 ${r.is_approved ? "bg-yellow-600" : "bg-green-600"} text-white`}
-                >
-                  {r.is_approved ? "Unapprove" : "Approve"}
-                </button>
-                <button
-                  onClick={() => deleteReview(r.id)}
-                  className="text-xs px-3 py-1.5 bg-red-600 text-white flex items-center gap-1"
-                >
-                  <Trash2 className="h-3 w-3" /> Delete
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ==================== GALLERY ==================== */
-const GALLERY_CATEGORY_OPTIONS = ["Exterior", "Interior", "Rooms", "Dining"] as const;
-
-type GalleryUploadCategory = (typeof GALLERY_CATEGORY_OPTIONS)[number];
-
 function normalizeGalleryCategory(category: string | null | undefined): string {
   const value = (category || "").trim();
   if (!value) return "General";
@@ -627,8 +613,20 @@ function GalleryPanel({ house }: { house: string }) {
     if (!file) return;
 
     setUploading(true);
-    const fileName = `${house}/gallery/${selectedCategory.toLowerCase()}/${Date.now()}.${file.name.split(".").pop()}`;
-    const { error } = await supabase.storage.from("gallery").upload(fileName, file);
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      setUploading(false);
+      return;
+    }
+    const extension = optimizedFile.name.split(".").pop() || "webp";
+    const fileName = `${house}/gallery/${selectedCategory.toLowerCase()}/${Date.now()}.${extension}`;
+    const { error } = await supabase.storage.from("gallery").upload(fileName, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert("Upload failed: " + error.message);
       setUploading(false);
@@ -655,10 +653,22 @@ function GalleryPanel({ house }: { house: string }) {
   };
 
   const deleteImage = async (id: string, imageUrl: string) => {
+    if (!window.confirm("Delete this gallery photo permanently?")) return;
     const pathMatch = imageUrl.match(/gallery\/(.+)$/);
-    if (pathMatch) await supabase.storage.from("gallery").remove([pathMatch[1]]);
-    await supabase.from("gallery_images").delete().eq("id", id);
-    fetchData();
+    if (pathMatch) {
+      const { error } = await supabase.storage.from("gallery").remove([pathMatch[1]]);
+      if (error) {
+        alert(`Gallery image file could not be deleted: ${error.message}`);
+        return;
+      }
+    }
+    const { error } = await supabase.from("gallery_images").delete().eq("id", id);
+    if (error) {
+      alert(`Gallery image could not be deleted: ${error.message}`);
+      return;
+    }
+    alert("Gallery photo deleted.");
+    await fetchData();
   };
 
   if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
@@ -857,6 +867,7 @@ function PromotionsPanel({ house }: { house: string }) {
   const [promos, setPromos] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [form, setForm] = useState({
     title: "",
@@ -887,9 +898,20 @@ function PromotionsPanel({ house }: { house: string }) {
     e.target.value = "";
     if (!file) return;
     setUploadingImage(true);
-    const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      setUploadingImage(false);
+      return;
+    }
+    const ext = (optimizedFile.name.split(".").pop() || "webp").toLowerCase();
     const path = `promos/${house}-${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from("site_images").upload(path, file);
+    const { error } = await supabase.storage.from("site_images").upload(path, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert("Image upload failed: " + error.message);
     } else {
@@ -899,13 +921,26 @@ function PromotionsPanel({ house }: { house: string }) {
     setUploadingImage(false);
   };
 
-  const handleAdd = async () => {
-    if (!form.title) return;
-    await supabase.from("promotions").insert({
+  const handleSave = async () => {
+    if (!form.title.trim() || !form.valid_from) {
+      alert("Enter a title and a start date for this promotion.");
+      return;
+    }
+    const promotion = {
       ...form,
+      title: form.title.trim(),
+      description: form.description.trim(),
+      valid_until: form.valid_until || null,
       image_url: form.image_url || null,
       guest_house: house,
-    });
+    };
+    const { error } = editingId
+      ? await supabase.from("promotions").update(promotion).eq("id", editingId)
+      : await supabase.from("promotions").insert(promotion);
+    if (error) {
+      alert(`Promotion could not be saved: ${error.message}`);
+      return;
+    }
     setForm({
       title: "",
       description: "",
@@ -915,17 +950,47 @@ function PromotionsPanel({ house }: { house: string }) {
       is_active: true,
       image_url: "",
     });
+    setEditingId(null);
     setShowForm(false);
-    fetchData();
+    alert(editingId ? "Promotion updated." : "Promotion added.");
+    await fetchData();
+  };
+
+  const startEdit = (promo: Promotion) => {
+    setEditingId(promo.id);
+    setForm({
+      title: promo.title,
+      description: promo.description,
+      discount_percentage: promo.discount_percentage || 0,
+      valid_from: promo.valid_from || "",
+      valid_until: promo.valid_until || "",
+      is_active: promo.is_active,
+      image_url: promo.image_url || "",
+    });
+    setShowForm(true);
   };
 
   const toggleActive = async (id: string, current: boolean) => {
-    await supabase.from("promotions").update({ is_active: !current }).eq("id", id);
-    fetchData();
+    const { error } = await supabase
+      .from("promotions")
+      .update({ is_active: !current })
+      .eq("id", id);
+    if (error) {
+      alert(`Promotion status could not be updated: ${error.message}`);
+      return;
+    }
+    alert(current ? "Promotion deactivated." : "Promotion activated.");
+    await fetchData();
   };
   const deletePromo = async (id: string) => {
-    await supabase.from("promotions").delete().eq("id", id);
-    fetchData();
+    if (!window.confirm("Delete this promotion permanently?")) return;
+    const { error } = await supabase.from("promotions").delete().eq("id", id);
+    if (error) {
+      alert(`Promotion could not be deleted: ${error.message}`);
+      return;
+    }
+    alert("Promotion deleted.");
+    await fetchData();
   };
 
   if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
@@ -934,18 +999,30 @@ function PromotionsPanel({ house }: { house: string }) {
       <div className="flex items-center justify-between mb-6">
         <h2 className="font-heading text-2xl text-foreground">Promotions</h2>
         <button
-          onClick={() => setShowForm(!showForm)}
-          className="btn-gold flex items-center gap-2 text-xs"
+          onClick={() => {
+            if (showForm) {
+              setShowForm(false);
+              setEditingId(null);
+            } else {
+              setEditingId(null);
+              setShowForm(true);
+            }
+          }}
+          className="btn-gold flex min-h-11 items-center gap-2 text-sm"
         >
-          <Plus className="h-3 w-3" /> Add Promotion
+          <Plus className="h-4 w-4" /> Add promotion
         </button>
       </div>
 
       {showForm && (
-        <div className="bg-cream border border-border p-6 mb-6 space-y-4">
+        <div className="bg-cream border border-border p-4 sm:p-6 mb-6 space-y-4">
+          <h3 className="font-heading text-xl text-foreground">
+            {editingId ? "Edit promotion" : "New promotion"}
+          </h3>
           <input
             type="text"
             placeholder="Promotion title"
+            required
             value={form.title}
             onChange={(e) => setForm({ ...form, title: e.target.value })}
             className="w-full border border-border bg-card px-4 py-2.5 text-sm focus:outline-none focus:border-gold-dark"
@@ -1000,6 +1077,7 @@ function PromotionsPanel({ house }: { house: string }) {
               <label className="text-xs text-muted-foreground mb-1 block">Valid From</label>
               <input
                 type="date"
+                required
                 value={form.valid_from}
                 onChange={(e) => setForm({ ...form, valid_from: e.target.value })}
                 className="w-full border border-border bg-card px-4 py-2.5 text-sm focus:outline-none focus:border-gold-dark"
@@ -1015,8 +1093,17 @@ function PromotionsPanel({ house }: { house: string }) {
               />
             </div>
           </div>
-          <button onClick={handleAdd} className="btn-gold text-xs">
-            Save Promotion
+          <button onClick={handleSave} className="btn-gold min-h-11 text-sm">
+            {editingId ? "Save changes" : "Save promotion"}
+          </button>
+          <button
+            onClick={() => {
+              setShowForm(false);
+              setEditingId(null);
+            }}
+            className="ml-2 min-h-11 rounded-lg border border-border px-4 text-sm text-foreground"
+          >
+            Cancel
           </button>
         </div>
       )}
@@ -1032,7 +1119,7 @@ function PromotionsPanel({ house }: { house: string }) {
             >
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
-                  <h3 className="text-sm font-semibold text-foreground">{p.title}</h3>
+                  <h3 className="text-base font-semibold text-foreground">{p.title}</h3>
                   {(p.discount_percentage ?? 0) > 0 && (
                     <span className="text-[10px] px-2 py-0.5 bg-gold-dark text-warm-white font-bold">
                       {p.discount_percentage}% OFF
@@ -1043,6 +1130,11 @@ function PromotionsPanel({ house }: { house: string }) {
                   >
                     {p.is_active ? "Active" : "Inactive"}
                   </span>
+                  {p.valid_until && p.valid_until < new Date().toISOString().slice(0, 10) && (
+                    <span className="rounded-full bg-muted px-2 py-1 text-xs text-muted-foreground">
+                      Expired
+                    </span>
+                  )}
                 </div>
                 <p className="text-xs text-muted-foreground">{p.description}</p>
                 {p.valid_from && (
@@ -1053,14 +1145,21 @@ function PromotionsPanel({ house }: { house: string }) {
               </div>
               <div className="flex gap-2 shrink-0">
                 <button
+                  onClick={() => startEdit(p)}
+                  aria-label={`Edit ${p.title}`}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border px-3 text-sm text-foreground"
+                >
+                  <Edit className="h-4 w-4" />
+                </button>
+                <button
                   onClick={() => toggleActive(p.id, p.is_active)}
-                  className={`text-xs px-3 py-1.5 ${p.is_active ? "bg-yellow-600" : "bg-green-600"} text-white`}
+                  className={`min-h-11 rounded-lg px-3 text-sm ${p.is_active ? "bg-yellow-700" : "bg-green-700"} text-white`}
                 >
                   {p.is_active ? "Deactivate" : "Activate"}
                 </button>
                 <button
                   onClick={() => deletePromo(p.id)}
-                  className="text-xs px-3 py-1.5 bg-red-600 text-white flex items-center gap-1"
+                  className="flex min-h-11 items-center gap-1 rounded-lg bg-red-700 px-3 text-sm text-white"
                 >
                   <Trash2 className="h-3 w-3" /> Delete
                 </button>
@@ -1097,9 +1196,19 @@ function MenusPanel({ house }: { house: string }) {
   const [uploadingEditImage, setUploadingEditImage] = useState(false);
 
   const uploadMenuItemImage = async (file: File): Promise<string | null> => {
-    const extension = file.name.split(".").pop() || "jpg";
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      return null;
+    }
+    const extension = optimizedFile.name.split(".").pop() || "webp";
     const path = `${house}/items/${Date.now()}.${extension}`;
-    const { error } = await supabase.storage.from("menus").upload(path, file);
+    const { error } = await supabase.storage.from("menus").upload(path, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert(`Image upload failed: ${error.message}`);
       return null;
@@ -1111,7 +1220,12 @@ function MenusPanel({ house }: { house: string }) {
     const marker = "/object/public/menus/";
     const markerIndex = url.indexOf(marker);
     if (markerIndex >= 0) {
-      await supabase.storage.from("menus").remove([url.slice(markerIndex + marker.length)]);
+      const { error } = await supabase.storage
+        .from("menus")
+        .remove([url.slice(markerIndex + marker.length)]);
+      if (error) {
+        alert(`Menu item image could not be removed from storage: ${error.message}`);
+      }
     }
   };
 
@@ -1164,7 +1278,8 @@ function MenusPanel({ house }: { house: string }) {
     }
     setForm({ name: "", description: "", price: "", category: "breakfast", image_url: "" });
     setShowForm(false);
-    fetchData();
+    alert("Menu item added.");
+    await fetchData();
   };
 
   const startEdit = (item: MenuItem) => {
@@ -1192,9 +1307,11 @@ function MenusPanel({ house }: { house: string }) {
       await removeMenuItemImageFile(currentItem.image_url);
     }
     setEditingId(null);
-    fetchData();
+    alert("Menu item updated.");
+    await fetchData();
   };
   const deleteItem = async (id: string) => {
+    if (!window.confirm("Delete this menu item permanently?")) return;
     const item = items.find((row) => row.id === id);
     const { error } = await supabase.from("menu_items").delete().eq("id", id);
     if (error) {
@@ -1202,7 +1319,22 @@ function MenusPanel({ house }: { house: string }) {
       return;
     }
     if (item?.image_url) await removeMenuItemImageFile(item.image_url);
-    fetchData();
+    alert("Menu item deleted.");
+    await fetchData();
+  };
+
+  const setItemAvailability = async (item: MenuItem) => {
+    const isAvailable = !item.is_available;
+    const { error } = await supabase
+      .from("menu_items")
+      .update({ is_available: isAvailable })
+      .eq("id", item.id);
+    if (error) {
+      alert(`Availability could not be updated: ${error.message}`);
+      return;
+    }
+    alert(isAvailable ? "Menu item is available again." : "Menu item marked as sold out.");
+    await fetchData();
   };
 
   const categories = ["breakfast", "lunch", "dinner"];
@@ -1222,7 +1354,7 @@ function MenusPanel({ house }: { house: string }) {
 
       {showForm && (
         <div className="bg-cream border border-border p-6 mb-6 space-y-4">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <input
               type="text"
               placeholder="Item name"
@@ -1371,7 +1503,7 @@ function MenusPanel({ house }: { house: string }) {
                       </div>
                     </div>
                   ) : (
-                    <div className="flex items-center justify-between gap-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
                         {item.image_url ? (
                           <img
@@ -1385,21 +1517,34 @@ function MenusPanel({ house }: { house: string }) {
                           </div>
                         )}
                         <div className="min-w-0">
-                          <h4 className="text-sm font-semibold text-foreground">{item.name}</h4>
+                          <h4 className="text-base font-semibold text-foreground">{item.name}</h4>
                           <p className="text-xs text-muted-foreground">{item.description}</p>
+                          {!item.is_available && (
+                            <span className="mt-1 inline-block rounded-full bg-red-100 px-2 py-1 text-xs font-medium text-red-800">
+                              Sold out
+                            </span>
+                          )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-semibold text-gold-dark">{item.price}</span>
                         <button
+                          onClick={() => void setItemAvailability(item)}
+                          className={`min-h-11 rounded-lg px-3 text-sm font-medium ${item.is_available ? "border border-border text-foreground" : "bg-green-700 text-white"}`}
+                        >
+                          {item.is_available ? "Mark sold out" : "Mark available"}
+                        </button>
+                        <button
                           onClick={() => startEdit(item)}
-                          className="text-muted-foreground hover:text-foreground"
+                          aria-label={`Edit ${item.name}`}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-border text-muted-foreground hover:text-foreground"
                         >
                           <Edit className="h-4 w-4" />
                         </button>
                         <button
                           onClick={() => deleteItem(item.id)}
-                          className="text-muted-foreground hover:text-red-600"
+                          aria-label={`Delete ${item.name}`}
+                          className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-red-200 text-red-700 hover:bg-red-50"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -1412,143 +1557,6 @@ function MenusPanel({ house }: { house: string }) {
           </div>
         );
       })}
-    </div>
-  );
-}
-
-/* ==================== PRICES ==================== */
-function PricesPanel({ house }: { house: string }) {
-  const [prices, setPrices] = useState<RoomPrice[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState({ price: "", description: "", features: "" });
-
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    const { data } = await supabase
-      .from("room_prices")
-      .select("*")
-      .eq("guest_house", house)
-      .order("display_order");
-    setPrices(data || []);
-    setLoading(false);
-  }, [house]);
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
-
-  const startEdit = (item: RoomPrice) => {
-    setEditingId(item.id);
-    setEditForm({
-      price: item.price,
-      description: item.description,
-      features: (item.features || []).join(", "),
-    });
-  };
-
-  const saveEdit = async () => {
-    if (!editingId) return;
-    await supabase
-      .from("room_prices")
-      .update({
-        price: editForm.price,
-        description: editForm.description,
-        features: editForm.features
-          .split(",")
-          .map((f: string) => f.trim())
-          .filter(Boolean),
-      })
-      .eq("id", editingId);
-    setEditingId(null);
-    fetchData();
-  };
-
-  if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
-  return (
-    <div>
-      <h2 className="font-heading text-2xl text-foreground mb-6">Room Prices</h2>
-      <div className="space-y-4">
-        {prices.map((p) => (
-          <div key={p.id} className="bg-card border border-border p-5">
-            {editingId === p.id ? (
-              <div className="space-y-3">
-                <div className="flex items-center gap-2 mb-2">
-                  <h3 className="text-sm font-semibold text-foreground">{p.room_type}</h3>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs text-muted-foreground mb-1 block">Price</label>
-                    <input
-                      value={editForm.price}
-                      onChange={(e) => setEditForm({ ...editForm, price: e.target.value })}
-                      className="w-full border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:border-gold-dark"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-xs text-muted-foreground mb-1 block">
-                      Features (comma-separated)
-                    </label>
-                    <input
-                      value={editForm.features}
-                      onChange={(e) => setEditForm({ ...editForm, features: e.target.value })}
-                      className="w-full border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:border-gold-dark"
-                    />
-                  </div>
-                </div>
-                <div>
-                  <label className="text-xs text-muted-foreground mb-1 block">Description</label>
-                  <textarea
-                    value={editForm.description}
-                    onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
-                    rows={2}
-                    className="w-full border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:border-gold-dark"
-                  />
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    onClick={saveEdit}
-                    className="text-xs px-3 py-1.5 bg-green-600 text-white flex items-center gap-1"
-                  >
-                    <Save className="h-3 w-3" /> Save
-                  </button>
-                  <button
-                    onClick={() => setEditingId(null)}
-                    className="text-xs px-3 py-1.5 bg-gray-500 text-white"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-semibold text-foreground">{p.room_type}</h3>
-                  <p className="text-xs text-muted-foreground mt-1">{p.description}</p>
-                  <div className="flex flex-wrap gap-1 mt-2">
-                    {(p.features || []).map((f: string) => (
-                      <span
-                        key={f}
-                        className="text-[10px] px-2 py-0.5 bg-cream text-muted-foreground"
-                      >
-                        {f}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-lg font-heading text-gold-dark">{p.price}</span>
-                  <button
-                    onClick={() => startEdit(p)}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
-                    <Edit className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -1602,8 +1610,20 @@ function RoomImagesPanel({ house }: { house: string }) {
     e.target.value = "";
     if (!file || !roomType) return;
     setUploading(true);
-    const fileName = `${house}/${Date.now()}.${file.name.split(".").pop()}`;
-    const { error } = await supabase.storage.from("room_images").upload(fileName, file);
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      setUploading(false);
+      return;
+    }
+    const extension = optimizedFile.name.split(".").pop() || "webp";
+    const fileName = `${house}/${Date.now()}.${extension}`;
+    const { error } = await supabase.storage.from("room_images").upload(fileName, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert("Upload failed: " + error.message);
       setUploading(false);
@@ -1650,10 +1670,22 @@ function RoomImagesPanel({ house }: { house: string }) {
   };
 
   const deleteImage = async (id: string, imageUrl: string) => {
+    if (!window.confirm("Delete this room photo permanently?")) return;
     const pathMatch = imageUrl.match(/room_images\/(.+)$/);
-    if (pathMatch) await supabase.storage.from("room_images").remove([pathMatch[1]]);
-    await supabase.from("room_images").delete().eq("id", id);
-    fetchData();
+    if (pathMatch) {
+      const { error } = await supabase.storage.from("room_images").remove([pathMatch[1]]);
+      if (error) {
+        alert(`Room image file could not be deleted: ${error.message}`);
+        return;
+      }
+    }
+    const { error } = await supabase.from("room_images").delete().eq("id", id);
+    if (error) {
+      alert(`Room image could not be deleted: ${error.message}`);
+      return;
+    }
+    alert("Room photo deleted.");
+    await fetchData();
   };
 
   if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
@@ -1799,7 +1831,7 @@ function DiningBannersPanel({ house }: { house: string }) {
 
   const handleAdd = async () => {
     if (!form.title) return;
-    await supabase.from("dining_banners").insert({
+    const { error } = await supabase.from("dining_banners").insert({
       guest_house: house,
       image_url: "",
       title: form.title,
@@ -1807,29 +1839,58 @@ function DiningBannersPanel({ house }: { house: string }) {
       banner_type: form.banner_type,
       display_order: banners.length,
     });
+    if (error) {
+      alert(`Dining banner could not be saved: ${error.message}`);
+      return;
+    }
     setForm({ title: "", description: "", banner_type: "setup" });
     setShowForm(false);
-    fetchData();
+    alert("Dining banner added.");
+    await fetchData();
   };
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>, bannerId: string) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setUploading(true);
-    const fileName = `${house}/dining/${Date.now()}.${file.name.split(".").pop()}`;
-    const { error } = await supabase.storage.from("dining").upload(fileName, file);
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      setUploading(false);
+      return;
+    }
+    const extension = optimizedFile.name.split(".").pop() || "webp";
+    const fileName = `${house}/dining/${Date.now()}.${extension}`;
+    const { error } = await supabase.storage.from("dining").upload(fileName, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert("Upload failed: " + error.message);
       setUploading(false);
       return;
     }
     const { data: urlData } = supabase.storage.from("dining").getPublicUrl(fileName);
-    await supabase
+    const { error: updateError } = await supabase
       .from("dining_banners")
       .update({ image_url: urlData.publicUrl })
       .eq("id", bannerId);
+    if (updateError) {
+      const { error: cleanupError } = await supabase.storage.from("dining").remove([fileName]);
+      alert(
+        cleanupError
+          ? `Dining banner image could not be saved: ${updateError.message}. Uploaded file cleanup also failed: ${cleanupError.message}`
+          : `Dining banner image could not be saved: ${updateError.message}`,
+      );
+      setUploading(false);
+      return;
+    }
     setUploading(false);
-    fetchData();
+    alert("Dining banner image saved.");
+    await fetchData();
   };
 
   const startEdit = (banner: DiningBanner) => {
@@ -1843,23 +1904,48 @@ function DiningBannersPanel({ house }: { house: string }) {
 
   const saveEdit = async () => {
     if (!editingId) return;
-    await supabase.from("dining_banners").update(editForm).eq("id", editingId);
+    const { error } = await supabase.from("dining_banners").update(editForm).eq("id", editingId);
+    if (error) {
+      alert(`Dining banner could not be updated: ${error.message}`);
+      return;
+    }
     setEditingId(null);
-    fetchData();
+    alert("Dining banner updated.");
+    await fetchData();
   };
 
   const toggleActive = async (id: string, current: boolean) => {
-    await supabase.from("dining_banners").update({ is_active: !current }).eq("id", id);
-    fetchData();
+    const { error } = await supabase
+      .from("dining_banners")
+      .update({ is_active: !current })
+      .eq("id", id);
+    if (error) {
+      alert(`Dining banner status could not be updated: ${error.message}`);
+      return;
+    }
+    alert(current ? "Dining banner deactivated." : "Dining banner activated.");
+    await fetchData();
   };
 
   const deleteBanner = async (id: string, imageUrl: string) => {
+    if (!window.confirm("Delete this dining banner permanently?")) return;
     if (imageUrl) {
       const pathMatch = imageUrl.match(/dining\/(.+)$/);
-      if (pathMatch) await supabase.storage.from("dining").remove([pathMatch[1]]);
+      if (pathMatch) {
+        const { error } = await supabase.storage.from("dining").remove([pathMatch[1]]);
+        if (error) {
+          alert(`Dining banner image file could not be deleted: ${error.message}`);
+          return;
+        }
+      }
     }
-    await supabase.from("dining_banners").delete().eq("id", id);
-    fetchData();
+    const { error } = await supabase.from("dining_banners").delete().eq("id", id);
+    if (error) {
+      alert(`Dining banner could not be deleted: ${error.message}`);
+      return;
+    }
+    alert("Dining banner deleted.");
+    await fetchData();
   };
 
   if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
@@ -2047,22 +2133,45 @@ function MenuImagesPanel({ house }: { house: string }) {
 
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
     setUploading(true);
-    const fileName = `${house}/menu/${Date.now()}.${file.name.split(".").pop()}`;
-    const { error } = await supabase.storage.from("menus").upload(fileName, file);
+    let optimizedFile: File;
+    try {
+      optimizedFile = await optimizeImageFile(file);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "The image could not be resized.");
+      setUploading(false);
+      return;
+    }
+    const extension = optimizedFile.name.split(".").pop() || "webp";
+    const fileName = `${house}/menu/${Date.now()}.${extension}`;
+    const { error } = await supabase.storage.from("menus").upload(fileName, optimizedFile, {
+      contentType: optimizedFile.type,
+      cacheControl: "31536000",
+    });
     if (error) {
       alert("Upload failed: " + error.message);
       setUploading(false);
       return;
     }
     const { data: urlData } = supabase.storage.from("menus").getPublicUrl(fileName);
-    await supabase.from("menu_images").insert({
+    const { error: insertError } = await supabase.from("menu_images").insert({
       guest_house: house,
       image_url: urlData.publicUrl,
       title: newTitle || "Menu",
       caption: newCaption || null,
     });
+    if (insertError) {
+      const { error: cleanupError } = await supabase.storage.from("menus").remove([fileName]);
+      alert(
+        cleanupError
+          ? `Menu image could not be saved: ${insertError.message}. Uploaded file cleanup also failed: ${cleanupError.message}`
+          : `Menu image could not be saved: ${insertError.message}`,
+      );
+      setUploading(false);
+      return;
+    }
     setNewTitle("Menu");
     setNewCaption("");
     setUploading(false);
@@ -2070,15 +2179,34 @@ function MenuImagesPanel({ house }: { house: string }) {
   };
 
   const toggleActive = async (id: string, current: boolean) => {
-    await supabase.from("menu_images").update({ is_active: !current }).eq("id", id);
+    const { error } = await supabase
+      .from("menu_images")
+      .update({ is_active: !current })
+      .eq("id", id);
+    if (error) {
+      alert(`Menu image status could not be updated: ${error.message}`);
+      return;
+    }
     fetchData();
   };
 
   const deleteImage = async (id: string, imageUrl: string) => {
+    if (!window.confirm("Delete this menu photo permanently?")) return;
     const pathMatch = imageUrl.match(/menus\/(.+)$/);
-    if (pathMatch) await supabase.storage.from("menus").remove([pathMatch[1]]);
-    await supabase.from("menu_images").delete().eq("id", id);
-    fetchData();
+    if (pathMatch) {
+      const { error } = await supabase.storage.from("menus").remove([pathMatch[1]]);
+      if (error) {
+        alert(`Menu image file could not be deleted: ${error.message}`);
+        return;
+      }
+    }
+    const { error } = await supabase.from("menu_images").delete().eq("id", id);
+    if (error) {
+      alert(`Menu image could not be deleted: ${error.message}`);
+      return;
+    }
+    alert("Menu photo deleted.");
+    await fetchData();
   };
 
   if (loading) return <p className="text-muted-foreground text-sm">Loading...</p>;
@@ -2362,9 +2490,19 @@ function siteImagePathFromUrl(url: string): string | null {
 }
 
 async function uploadSiteImageFile(slotKey: string, file: File): Promise<string | null> {
-  const ext = (file.name.split(".").pop() || "jpg").toLowerCase();
+  let optimizedFile: File;
+  try {
+    optimizedFile = await optimizeImageFile(file);
+  } catch (error) {
+    alert(error instanceof Error ? error.message : "The image could not be resized.");
+    return null;
+  }
+  const ext = (optimizedFile.name.split(".").pop() || "webp").toLowerCase();
   const path = `${slotKey.replace(/[^a-z0-9-]/gi, "-")}-${Date.now()}.${ext}`;
-  const { error } = await supabase.storage.from(SITE_IMAGES_BUCKET).upload(path, file);
+  const { error } = await supabase.storage.from(SITE_IMAGES_BUCKET).upload(path, optimizedFile, {
+    contentType: optimizedFile.type,
+    cacheControl: "31536000",
+  });
   if (error) {
     alert("Upload failed: " + error.message);
     return null;

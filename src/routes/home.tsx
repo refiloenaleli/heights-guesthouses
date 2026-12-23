@@ -19,6 +19,7 @@ import {
   Building2,
 } from "lucide-react";
 import { useGuestHouse } from "@/lib/guest-house-context";
+import { whatsappHref } from "@/lib/whatsapp";
 import { useSiteImage, useSiteImageSet } from "@/lib/site-images-context";
 import { PropertyMap } from "@/components/PropertyMap";
 import { useEffect, useState } from "react";
@@ -26,18 +27,25 @@ import { supabase } from "@/integrations/supabase/client";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Promotion = Tables<"promotions">;
-import ghExterior from "@/assets/gh-exterior.jpg";
-import nhExterior1 from "@/assets/nh-exterior1.jpg";
-import ghCoupleRoom from "@/assets/gh-couple-room.jpg";
-import ghSharingRoom from "@/assets/gh-sharing-room.jpg";
-import ghOutdoorDining from "@/assets/gh-outdoor-dining.jpg";
-import nhCoupleRoom from "@/assets/nh-couple-room.jpg";
-import nhSharingRoom from "@/assets/nh-sharing-room.jpg";
-import nhDining2 from "@/assets/nh-dining2.jpg";
+import ghExterior from "@/assets/gh-exterior.webp";
+import nhExterior1 from "@/assets/nh-exterior1.webp";
+import ghCoupleRoom from "@/assets/gh-couple-room.webp";
+import ghSharingRoom from "@/assets/gh-sharing-room.webp";
+import ghOutdoorDining from "@/assets/gh-outdoor-dining.webp";
+import nhCoupleRoom from "@/assets/nh-couple-room.webp";
+import nhSharingRoom from "@/assets/nh-sharing-room.webp";
+import nhDining2 from "@/assets/nh-dining2.webp";
 import ghLogo from "@/assets/gh-logo-transparent.png";
 import nhLogo from "@/assets/nh-logo-transparent.png";
+import { createPageHead } from "@/lib/site-seo";
 
 export const Route = createFileRoute("/home")({
+  head: () =>
+    createPageHead(
+      "/home",
+      "Stay at Greater Heights Guest House | Maseru",
+      "Discover comfortable rooms, dining, and warm hospitality at Greater Heights Guest House in Maseru, Lesotho.",
+    ),
   component: HomePage,
 });
 
@@ -93,6 +101,10 @@ function HomePage() {
 
   useEffect(() => {
     let cancelled = false;
+    const today = new Date();
+    const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60_000)
+      .toISOString()
+      .slice(0, 10);
     supabase
       .from("promotions")
       .select("*")
@@ -100,7 +112,13 @@ function HomePage() {
       .eq("is_active", true)
       .then(({ data, error }) => {
         if (cancelled || error) return;
-        setPromotions(data || []);
+        setPromotions(
+          (data || []).filter(
+            (promotion) =>
+              (!promotion.valid_from || promotion.valid_from <= localDate) &&
+              (!promotion.valid_until || promotion.valid_until >= localDate),
+          ),
+        );
       });
     return () => {
       cancelled = true;
@@ -142,7 +160,10 @@ function HomePage() {
                 : "Comfortable stays, generous spaces and hospitality designed for groups, business and events."}
             </p>
             <div className="flex justify-center gap-2 sm:gap-3">
-              <Link to="/accommodation" className="btn-gold px-3 py-1 text-[9px] sm:px-8 sm:py-3 sm:text-xs">
+              <Link
+                to="/accommodation"
+                className="btn-gold px-3 py-1 text-[9px] sm:px-8 sm:py-3 sm:text-xs"
+              >
                 Explore
               </Link>
               <Link
@@ -228,7 +249,7 @@ function HomePage() {
       {isGreaterHeights && (
         <section className="py-20 bg-cream">
           <div className="mx-auto max-w-6xl px-4">
-            <div className="grid md:grid-cols-2 gap-12 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
               <motion.div
                 initial={{ opacity: 0, x: -30 }}
                 whileInView={{ opacity: 1, x: 0 }}
@@ -270,7 +291,7 @@ function HomePage() {
       {!isGreaterHeights && (
         <section className="py-20 bg-cream">
           <div className="mx-auto max-w-6xl px-4">
-            <div className="grid md:grid-cols-2 gap-12 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
               <motion.div
                 initial={{ opacity: 0, x: -30 }}
                 whileInView={{ opacity: 1, x: 0 }}
@@ -319,7 +340,7 @@ function HomePage() {
               <span className="section-label">Amenities</span>
               <h2 className="section-title mt-2">Cuisine, Connectivity, Relaxation & Spa</h2>
             </div>
-            <div className="grid md:grid-cols-2 gap-8">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 whileInView={{ opacity: 1, y: 0 }}
@@ -386,7 +407,7 @@ function HomePage() {
               <span className="section-label">Modern & Comfortable</span>
               <h2 className="section-title mt-2">Facilities & Amenities</h2>
             </div>
-            <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
               {[
                 {
                   icon: BedDouble,
@@ -447,51 +468,56 @@ function HomePage() {
 
       {/* Property location */}
       <section className="py-20 bg-cream">
-          <div className="mx-auto max-w-6xl px-4">
-            <div className="text-center mb-10">
-              <span className="section-label">Find Us</span>
-              <h2 className="section-title mt-2">Location</h2>
-            </div>
-            <div className="grid md:grid-cols-2 gap-8 items-center">
-              <div>
-                <div className="flex items-start gap-3 mb-4">
-                  <MapPin className="h-5 w-5 text-gold-dark mt-0.5 flex-shrink-0" />
-                  <p className="text-sm text-foreground">{address}</p>
-                </div>
-                <p className="text-sm text-muted-foreground mb-6">
-                  {isGreaterHeights
-                    ? 'GPS: 29° 19\' 37.8" S, 27° 29\' 17.8" E'
-                    : "Maseru, Lesotho"}
-                </p>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  {whatsappNumbers.map((whatsappNumber) => (
-                    <a
-                      key={whatsappNumber}
-                      href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(`Hello, I would like to make a booking at ${houseName}.`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn-gold inline-flex items-center justify-center gap-2"
-                    >
-                      <MessageCircle className="h-4 w-4" /> WhatsApp {whatsappNumber}
-                    </a>
-                  ))}
-                  <a
-                    href={`tel:${phoneNumber.replace(/[^0-9+]/g, "")}`}
-                    className="btn-gold-outline inline-flex items-center justify-center gap-2"
-                    aria-label={`Call us at ${phoneNumber}`}
-                  >
-                    <Phone className="h-4 w-4" /> {phoneNumber}
-                  </a>
-                </div>
-              </div>
-              <PropertyMap activeHouse={activeHouse} houseName={houseName} />
-            </div>
+        <div className="mx-auto max-w-6xl px-4">
+          <div className="text-center mb-10">
+            <span className="section-label">Find Us</span>
+            <h2 className="section-title mt-2">Location</h2>
           </div>
-        </section>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+            <div>
+              <div className="flex items-start gap-3 mb-4">
+                <MapPin className="h-5 w-5 text-gold-dark mt-0.5 flex-shrink-0" />
+                <p className="text-sm text-foreground">{address}</p>
+              </div>
+              <p className="text-sm text-muted-foreground mb-6">
+                {isGreaterHeights ? "GPS: 29° 19' 37.8\" S, 27° 29' 17.8\" E" : "Maseru, Lesotho"}
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3">
+                {whatsappNumbers.map((whatsappNumber) => (
+                  <a
+                    key={whatsappNumber}
+                    href={whatsappHref(
+                      whatsappNumber,
+                      `Hello, I would like to make a booking at ${houseName}.`,
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-gold inline-flex items-center justify-center gap-2"
+                  >
+                    <MessageCircle className="h-4 w-4" /> WhatsApp {whatsappNumber}
+                  </a>
+                ))}
+                <a
+                  href={`tel:${phoneNumber.replace(/[^0-9+]/g, "")}`}
+                  className="btn-gold-outline inline-flex items-center justify-center gap-2"
+                  aria-label={`Call us at ${phoneNumber}`}
+                >
+                  <Phone className="h-4 w-4" /> {phoneNumber}
+                </a>
+              </div>
+            </div>
+            <PropertyMap activeHouse={activeHouse} houseName={houseName} />
+          </div>
+        </div>
+      </section>
 
       {/* WhatsApp Float */}
       <a
-        href={`https://wa.me/${whatsappNumbers[0]?.replace(/[^0-9]/g, "")}?text=${encodeURIComponent("Hello, I would like to make a booking.")}`}
+        href={
+          whatsappNumbers[0]
+            ? whatsappHref(whatsappNumbers[0], "Hello, I would like to make a booking.")
+            : undefined
+        }
         target="_blank"
         rel="noopener noreferrer"
         className="fixed bottom-6 right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-[#25D366] shadow-lg hover:scale-110 transition-transform"

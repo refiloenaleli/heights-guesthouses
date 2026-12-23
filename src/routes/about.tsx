@@ -4,11 +4,18 @@ import { motion } from "framer-motion";
 import { ArrowLeft } from "lucide-react";
 import { useGuestHouse } from "@/lib/guest-house-context";
 import { useSiteImage } from "@/lib/site-images-context";
-import ghExterior from "@/assets/gh-exterior.jpg";
-import ghCoupleRoom from "@/assets/gh-couple-room.jpg";
-import nhExterior from "@/assets/nh-exterior1.jpg";
+import ghExterior from "@/assets/gh-exterior.webp";
+import ghCoupleRoom from "@/assets/gh-couple-room.webp";
+import nhExterior from "@/assets/nh-exterior1.webp";
+import { createPageHead } from "@/lib/site-seo";
 
 export const Route = createFileRoute("/about")({
+  head: () =>
+    createPageHead(
+      "/about",
+      "About Our Guest Houses | Greater Heights & New Heights",
+      "Learn about Greater Heights and New Heights Guest Houses, our hospitality, accommodation, and event spaces in Maseru.",
+    ),
   component: AboutPage,
 });
 

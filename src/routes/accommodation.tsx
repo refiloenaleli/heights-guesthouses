@@ -3,20 +3,31 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { AirVent, Building2, Coffee, Refrigerator, Users, ArrowLeft } from "lucide-react";
 import { useGuestHouse } from "@/lib/guest-house-context";
+import { useRoomPrices } from "@/lib/use-room-prices";
+import { imageLoadingPlaceholder } from "@/lib/image-placeholder";
 import { useSiteImage } from "@/lib/site-images-context";
 import { supabase } from "@/integrations/supabase/client";
 import { RoomCard } from "@/components/RoomCard";
 import { RoomModal } from "@/components/RoomModal";
-import ghSingleRoom from "@/assets/gh-single-room.jpg";
-import ghCoupleRoom from "@/assets/gh-couple-room.jpg";
-import ghSharingRoom from "@/assets/gh-sharing-room.jpg";
-import ghDining from "@/assets/gh-dining.jpg";
-import nhSingleRoom from "@/assets/nh-single-room.jpg";
-import nhCoupleRoom from "@/assets/nh-couple-room.jpg";
-import nhSharingRoom from "@/assets/nh-sharing-room.jpg";
-import nhDining1 from "@/assets/nh-dining1.jpg";
+import { createPageHead } from "@/lib/site-seo";
+import ghSingleRoom from "@/assets/gh-single-room.webp";
+import ghCoupleRoom from "@/assets/gh-couple-room.webp";
+import ghSharingRoom from "@/assets/gh-sharing-room.webp";
+import ghDining from "@/assets/gh-dining.webp";
+import nhSingleRoom from "@/assets/nh-single-room.webp";
+import nhCoupleRoom from "@/assets/nh-couple-room.webp";
+import nhSharingRoom from "@/assets/nh-sharing-room.webp";
+import nhDining1 from "@/assets/nh-dining1.webp";
 
-export const Route = createFileRoute("/accommodation")({ component: AccommodationPage });
+export const Route = createFileRoute("/accommodation")({
+  head: () =>
+    createPageHead(
+      "/accommodation",
+      "Rooms & Rates | Heights Guest Houses, Maseru",
+      "Explore room types, current rates, amenities, and accommodation at Greater Heights and New Heights Guest Houses.",
+    ),
+  component: AccommodationPage,
+});
 
 const roomImages: Record<string, Record<string, string>> = {
   "greater-heights": {
@@ -33,13 +44,6 @@ const roomImages: Record<string, Record<string, string>> = {
     "Executive Room": nhSingleRoom,
     "Conference & Banqueting": nhDining1,
   },
-};
-
-const roomRates: Record<string, string> = {
-  "Single Room": "M600.00",
-  "Couple Room": "M700.00",
-  "Sharing Room": "M750.00",
-  "Executive Room": "M850.00",
 };
 
 const roomAccents: Record<string, string> = {
@@ -63,7 +67,7 @@ type RoomRecord = {
 const defaultRooms: Omit<RoomRecord, "id">[] = [
   {
     room_type: "Single Room",
-    price: "M600.00",
+    price: "",
     price_note: "per night",
     description:
       "A peaceful, comfortable room for solo travellers, with everything you need for a restful stay.",
@@ -71,7 +75,7 @@ const defaultRooms: Omit<RoomRecord, "id">[] = [
   },
   {
     room_type: "Couple Room",
-    price: "M700.00",
+    price: "",
     price_note: "per night",
     description:
       "A warm and inviting retreat for couples, with generous space and thoughtful amenities.",
@@ -79,7 +83,7 @@ const defaultRooms: Omit<RoomRecord, "id">[] = [
   },
   {
     room_type: "Sharing Room",
-    price: "M750.00",
+    price: "",
     price_note: "per night",
     description:
       "Spacious accommodation for friends or colleagues travelling together without compromising comfort.",
@@ -92,7 +96,7 @@ const defaultRooms: Omit<RoomRecord, "id">[] = [
   },
   {
     room_type: "Executive Room",
-    price: "M850.00",
+    price: "",
     price_note: "per night",
     description:
       "Our premium room with extra space, elevated amenities, and a more spacious setting.",
@@ -107,15 +111,20 @@ const defaultRooms: Omit<RoomRecord, "id">[] = [
 
 function AccommodationPage() {
   const { houseName, activeHouse } = useGuestHouse();
+  const {
+    prices: savedRooms,
+    loading: roomPricesLoading,
+    error: roomPriceError,
+  } = useRoomPrices(activeHouse);
   const [rooms, setRooms] = useState<RoomRecord[]>([]);
   const [usingDefaultRooms, setUsingDefaultRooms] = useState(true);
   const [selectedRoom, setSelectedRoom] = useState<RoomRecord | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
   // Admin-uploaded images per room type (from the "Room Images" dashboard tab).
   const [dbRoomImages, setDbRoomImages] = useState<Record<string, string>>({});
+  const [roomImagesLoading, setRoomImagesLoading] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
     const houseDefaultRooms =
       activeHouse === "new-heights"
         ? defaultRooms.filter((room) => room.room_type !== "Executive Room")
@@ -124,58 +133,89 @@ function AccommodationPage() {
       houseDefaultRooms.map((room) => ({ ...room, id: `${activeHouse}-${room.room_type}` })),
     );
     setUsingDefaultRooms(true);
-
-    Promise.resolve(
-      supabase
-        .from("room_prices")
-        .select("*")
-        .eq("guest_house", activeHouse)
-        .order("display_order")
-        .then(({ data }) => {
-          if (cancelled || !data?.length) return;
-          const savedRooms = data || [];
-          if (savedRooms.length) setUsingDefaultRooms(false);
-          const savedByType = new Map(savedRooms.map((room) => [room.room_type, room]));
-          setRooms(
-            houseDefaultRooms.map((room) => {
-              const saved = savedByType.get(room.room_type);
-              if (!saved) return { ...room, id: `${activeHouse}-${room.room_type}` };
-              return {
-                id: saved.id,
-                room_type: saved.room_type,
-                price: saved.price,
-                price_note: saved.price_note ?? undefined,
-                description: saved.description,
-                long_description: saved.long_description ?? undefined,
-                bed_info: saved.bed_info ?? undefined,
-                features: saved.features,
-              };
-            }),
-          );
-        }),
-    ).catch(() => undefined);
-
-    return () => {
-      cancelled = true;
-    };
   }, [activeHouse]);
 
   useEffect(() => {
+    const houseDefaultRooms =
+      activeHouse === "new-heights"
+        ? defaultRooms.filter((room) => room.room_type !== "Executive Room")
+        : defaultRooms;
+    if (!savedRooms.length) return;
+    setUsingDefaultRooms(false);
+    const savedByType = new Map(savedRooms.map((room) => [room.room_type, room]));
+    setRooms(
+      houseDefaultRooms.map((room) => {
+        const saved = savedByType.get(room.room_type);
+        if (!saved) return { ...room, id: `${activeHouse}-${room.room_type}` };
+        return {
+          id: saved.id,
+          room_type: saved.room_type,
+          price: saved.price,
+          price_note: saved.price_note ?? undefined,
+          description: saved.description,
+          long_description: saved.long_description ?? undefined,
+          bed_info: saved.bed_info ?? undefined,
+          features: saved.features,
+        };
+      }),
+    );
+  }, [activeHouse, savedRooms]);
+
+  useEffect(() => {
     let cancelled = false;
-    supabase
-      .from("room_images")
-      .select("room_type, image_url")
-      .eq("guest_house", activeHouse)
-      .order("display_order")
-      .then(({ data }) => {
+    const cacheKey = `heights-room-images-v1:${activeHouse}`;
+    setDbRoomImages({});
+    setRoomImagesLoading(true);
+    try {
+      const cached = window.localStorage.getItem(cacheKey);
+      if (cached) {
+        const parsed: unknown = JSON.parse(cached);
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+          setDbRoomImages(
+            Object.fromEntries(
+              Object.entries(parsed).filter(
+                (entry): entry is [string, string] => typeof entry[1] === "string",
+              ),
+            ),
+          );
+        }
+      }
+    } catch (cacheError) {
+      console.warn("Could not load cached room images:", cacheError);
+    }
+
+    const loadRoomImages = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("room_images")
+          .select("room_type, image_url")
+          .eq("guest_house", activeHouse)
+          .order("display_order");
         if (cancelled) return;
+        if (error) {
+          console.warn("Room images are unavailable; using built-in photos:", error.message);
+          setRoomImagesLoading(false);
+          return;
+        }
         const byType: Record<string, string> = {};
         for (const row of data || []) {
-          // First image for each room type wins (display order respected)
           if (!byType[row.room_type]) byType[row.room_type] = row.image_url;
         }
         setDbRoomImages(byType);
-      });
+        setRoomImagesLoading(false);
+        try {
+          window.localStorage.setItem(cacheKey, JSON.stringify(byType));
+        } catch (cacheError) {
+          console.warn("Could not cache room images:", cacheError);
+        }
+      } catch (networkError) {
+        if (!cancelled) {
+          console.error("Could not refresh room images:", networkError);
+          setRoomImagesLoading(false);
+        }
+      }
+    };
+    void loadRoomImages();
     return () => {
       cancelled = true;
     };
@@ -183,7 +223,10 @@ function AccommodationPage() {
 
   /** Admin-managed room image if uploaded, otherwise the built-in default. */
   const imageFor = (roomType: string): string =>
-    dbRoomImages[roomType] || roomImages[activeHouse]?.[roomType] || ghSingleRoom;
+    dbRoomImages[roomType] ||
+    (roomImagesLoading
+      ? imageLoadingPlaceholder
+      : roomImages[activeHouse]?.[roomType] || ghSingleRoom);
 
   const openRoomModal = (room: RoomRecord) => {
     setSelectedRoom(room);
@@ -315,10 +358,11 @@ function AccommodationPage() {
               explore its details and gallery.
             </p>
           </div>
-          {usingDefaultRooms && (
+          {usingDefaultRooms && !roomPricesLoading && (
             <p className="mb-8 rounded-xl border border-amber-400/20 bg-amber-400/5 px-4 py-3 text-center text-xs leading-relaxed text-muted-foreground">
-              Showing standard room details while live accommodation data is unavailable. Please
-              confirm current rates and availability with our team.
+              {roomPriceError
+                ? "Current room rates could not be refreshed. Please contact our team to confirm rates and availability."
+                : "Room types and rates are not yet configured online. Please contact our team to confirm availability."}
             </p>
           )}
           <div className="grid gap-8 md:grid-cols-2">
@@ -326,15 +370,13 @@ function AccommodationPage() {
               <div key={room.id}>
                 <RoomCard
                   title={room.room_type}
-                  price={roomRates[room.room_type] || room.price}
-                  priceNote="per night"
+                  price={room.price || "Contact for current rates"}
+                  priceNote={room.price_note || "per night"}
                   description={room.description}
                   image={imageFor(room.room_type)}
                   features={room.features || []}
                   index={i}
-                  onViewRoom={() =>
-                    openRoomModal({ ...room, price: roomRates[room.room_type] || room.price })
-                  }
+                  onViewRoom={() => openRoomModal(room)}
                 />
                 <p className="font-accent mt-3 text-center text-xl text-gold-dark">
                   {roomAccents[room.room_type]}

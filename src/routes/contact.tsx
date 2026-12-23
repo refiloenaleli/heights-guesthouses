@@ -3,10 +3,19 @@ import { useState } from "react";
 import { motion } from "framer-motion";
 import { Phone, Mail, MapPin, MessageCircle, ArrowLeft, CheckCircle } from "lucide-react";
 import { useGuestHouse } from "@/lib/guest-house-context";
+import { whatsappHref } from "@/lib/whatsapp";
 import { PropertyMap } from "@/components/PropertyMap";
-import { supabase } from "@/integrations/supabase/client";
+import { submitPublicForm } from "@/lib/public-form";
+import { validateContactForm } from "@/lib/public-form-validation";
+import { createPageHead } from "@/lib/site-seo";
 
 export const Route = createFileRoute("/contact")({
+  head: () =>
+    createPageHead(
+      "/contact",
+      "Contact | Heights Guest Houses, Maseru",
+      "Contact Greater Heights and New Heights Guest Houses to ask about stays, bookings, dining, or events in Maseru.",
+    ),
   component: ContactPage,
 });
 
@@ -15,30 +24,42 @@ function ContactPage() {
   const [formData, setFormData] = useState({ name: "", email: "", subject: "", message: "" });
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [website, setWebsite] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSubmitError("");
+    const validationError = validateContactForm(formData);
+    if (validationError) {
+      setSubmitError(validationError);
+      return;
+    }
+
     setSubmitting(true);
-
-    // Save inquiry to Supabase
-    await supabase.from("contact_inquiries").insert({
-      guest_house: activeHouse,
-      sender_name: formData.name,
-      sender_email: formData.email,
-      subject: formData.subject,
-      message: formData.message,
-    });
-
-    // Also open mailto as fallback
-    const mailTo = `mailto:${email}?subject=${encodeURIComponent(formData.subject)}&body=${encodeURIComponent(
-      `Name: ${formData.name}\nEmail: ${formData.email}\n\n${formData.message}`,
-    )}`;
-    window.open(mailTo);
-
-    setSubmitting(false);
-    setSubmitted(true);
-    setFormData({ name: "", email: "", subject: "", message: "" });
-    setTimeout(() => setSubmitted(false), 6000);
+    try {
+      await submitPublicForm(
+        "contact",
+        {
+          guest_house: activeHouse,
+          sender_name: formData.name.trim(),
+          sender_email: formData.email.trim(),
+          subject: formData.subject.trim(),
+          message: formData.message.trim(),
+        },
+        website,
+      );
+      setSubmitted(true);
+      setFormData({ name: "", email: "", subject: "", message: "" });
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? `We couldn't save your message: ${error.message}`
+          : "We couldn't save your message. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const whatsappMessage = `Hello, I would like to inquire about ${houseName}.`;
@@ -68,7 +89,7 @@ function ContactPage() {
 
       <section className="py-16 bg-background">
         <div className="mx-auto max-w-5xl px-4">
-          <div className="grid md:grid-cols-2 gap-12">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
             {/* Contact Info */}
             <motion.div
               initial={{ opacity: 0, x: -20 }}
@@ -104,7 +125,7 @@ function ContactPage() {
                 {whatsappNumbers.map((whatsappNumber) => (
                   <a
                     key={whatsappNumber}
-                    href={`https://wa.me/${whatsappNumber.replace(/[^0-9]/g, "")}?text=${encodeURIComponent(whatsappMessage)}`}
+                    href={whatsappHref(whatsappNumber, whatsappMessage)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-2 btn-gold"
@@ -125,20 +146,48 @@ function ContactPage() {
               whileInView={{ opacity: 1, x: 0 }}
               viewport={{ once: true }}
               onSubmit={handleSubmit}
+              noValidate
               className="space-y-4"
             >
               <h2 className="font-heading text-2xl text-foreground mb-4">Send us a message</h2>
               {submitted ? (
-                <div className="flex items-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 px-4 py-3">
+                <div
+                  role="status"
+                  className="flex items-center gap-2 text-sm text-green-600 bg-green-50 border border-green-200 px-4 py-3"
+                >
                   <CheckCircle className="h-5 w-5 text-green-600" />
-                  Message sent successfully! We'll get back to you soon.
+                  Your message was saved. We’ll get back to you soon.
                 </div>
               ) : (
                 <>
+                  {submitError && (
+                    <div
+                      role="alert"
+                      className="border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                    >
+                      {submitError} You can also{" "}
+                      <a className="underline" href={`mailto:${email}`}>
+                        email us directly
+                      </a>
+                      .
+                    </div>
+                  )}
+                  <div aria-hidden="true" className="absolute left-[-10000px]">
+                    <label htmlFor="contact-website">Leave this field empty</label>
+                    <input
+                      id="contact-website"
+                      name="website"
+                      value={website}
+                      onChange={(event) => setWebsite(event.target.value)}
+                      tabIndex={-1}
+                      autoComplete="off"
+                    />
+                  </div>
                   {(["name", "email", "subject"] as const).map((field) => (
                     <input
                       key={field}
                       type={field === "email" ? "email" : "text"}
+                      maxLength={field === "name" ? 100 : field === "email" ? 254 : 150}
                       placeholder={field.charAt(0).toUpperCase() + field.slice(1)}
                       required
                       value={formData[field]}
@@ -150,6 +199,7 @@ function ContactPage() {
                     placeholder="Your Message"
                     required
                     rows={5}
+                    maxLength={2000}
                     value={formData.message}
                     onChange={(e) => setFormData((p) => ({ ...p, message: e.target.value }))}
                     className="w-full border border-border bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-gold-dark resize-none"

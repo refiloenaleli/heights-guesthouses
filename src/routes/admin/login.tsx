@@ -2,8 +2,15 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Lock, Mail, Eye, EyeOff } from "lucide-react";
+import { authenticateAdmin } from "@/lib/admin-auth";
 
 export const Route = createFileRoute("/admin/login")({
+  head: () => ({
+    meta: [
+      { title: "Admin Sign In | Heights Guest Houses" },
+      { name: "robots", content: "noindex, nofollow" },
+    ],
+  }),
   component: AdminLoginPage,
 });
 
@@ -21,42 +28,20 @@ function AdminLoginPage() {
     setError("");
 
     try {
-      const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email,
-        password,
+      const result = await authenticateAdmin(email, password, {
+        signInWithPassword: (credentials) => supabase.auth.signInWithPassword(credentials),
+        hasAdminRole: (userId) =>
+          supabase.rpc("has_role", { _user_id: userId, _role: "admin" }),
+        signOut: async () => {
+          const { error: signOutError } = await supabase.auth.signOut();
+          if (signOutError) throw signOutError;
+        },
       });
-
-      if (authError) {
-        setError(
-          authError.message === "Invalid login credentials"
-            ? "Incorrect email or password. Please try again."
-            : authError.message,
-        );
+      if (!result.ok) {
+        setError(result.message);
         return;
       }
-
-      if (data.user) {
-        const { data: isAdmin, error: roleError } = await supabase.rpc("has_role", {
-          _user_id: data.user.id,
-          _role: "admin",
-        });
-
-        if (roleError) {
-          setError(`Could not verify admin access: ${roleError.message}`);
-          await supabase.auth.signOut().catch(() => {});
-          return;
-        }
-
-        if (!isAdmin) {
-          setError(
-            "This account does not have admin access. Ask the site owner to grant your account the admin role.",
-          );
-          await supabase.auth.signOut().catch(() => {});
-          return;
-        }
-
-        navigate({ to: "/admin/dashboard" });
-      }
+      navigate({ to: "/admin/dashboard" });
     } catch (thrown) {
       setError(
         `Something went wrong while signing in: ${thrown instanceof Error ? thrown.message : "unknown error"}. Check your internet connection and try again.`,

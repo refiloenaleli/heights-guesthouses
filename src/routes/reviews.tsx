@@ -4,11 +4,21 @@ import { motion } from "framer-motion";
 import { Star, ArrowLeft } from "lucide-react";
 import { useGuestHouse } from "@/lib/guest-house-context";
 import { supabase } from "@/integrations/supabase/client";
+import { submitPublicForm } from "@/lib/public-form";
+import { validateReviewForm } from "@/lib/public-form-validation";
+import { createReviewSubmission } from "@/lib/public-form-payload";
+import { createPageHead } from "@/lib/site-seo";
 import type { Tables } from "@/integrations/supabase/types";
 
 type Review = Tables<"reviews">;
 
 export const Route = createFileRoute("/reviews")({
+  head: () =>
+    createPageHead(
+      "/reviews",
+      "Guest Reviews | Heights Guest Houses",
+      "Read approved guest reviews and share your experience at Greater Heights or New Heights Guest House in Maseru.",
+    ),
   component: ReviewsPage,
 });
 
@@ -29,6 +39,7 @@ function StarRating({
           type={interactive ? "button" : undefined}
           onClick={() => interactive && onRate?.(i)}
           className={interactive ? "cursor-pointer" : "cursor-default"}
+          aria-label={interactive ? `Rate ${i} out of 5` : undefined}
         >
           <Star className={`h-4 w-4 ${i <= rating ? "fill-gold text-gold" : "text-border"}`} />
         </button>
@@ -43,6 +54,9 @@ function ReviewsPage() {
   const [loading, setLoading] = useState(true);
   const [newReview, setNewReview] = useState({ name: "", rating: 5, comment: "" });
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [website, setWebsite] = useState("");
 
   useEffect(() => {
     const fetchReviews = async () => {
@@ -64,15 +78,31 @@ function ReviewsPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await supabase.from("reviews").insert({
-      guest_house: activeHouse,
-      reviewer_name: newReview.name,
-      rating: newReview.rating,
-      comment: newReview.comment,
-    });
-    setSubmitted(true);
-    setTimeout(() => setSubmitted(false), 5000);
-    setNewReview({ name: "", rating: 5, comment: "" });
+    setSubmitError("");
+    const validationError = validateReviewForm(newReview);
+    if (validationError) {
+      setSubmitError(validationError);
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      await submitPublicForm(
+        "review",
+        createReviewSubmission(activeHouse, newReview.name, newReview.rating, newReview.comment),
+        website,
+      );
+      setSubmitted(true);
+      setNewReview({ name: "", rating: 5, comment: "" });
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error
+          ? `We couldn't save your review: ${error.message}`
+          : "We couldn't save your review. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -153,10 +183,30 @@ function ReviewsPage() {
               </p>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
+                {submitError && (
+                  <div
+                    role="alert"
+                    className="border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    {submitError}
+                  </div>
+                )}
+                <div aria-hidden="true" className="absolute left-[-10000px]">
+                  <label htmlFor="review-website">Leave this field empty</label>
+                  <input
+                    id="review-website"
+                    name="website"
+                    value={website}
+                    onChange={(event) => setWebsite(event.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                  />
+                </div>
                 <input
                   type="text"
                   placeholder="Your Name"
                   required
+                  maxLength={100}
                   value={newReview.name}
                   onChange={(e) => setNewReview((p) => ({ ...p, name: e.target.value }))}
                   className="w-full border border-border bg-card px-4 py-3 text-sm focus:outline-none focus:border-gold-dark"
@@ -175,12 +225,13 @@ function ReviewsPage() {
                   placeholder="Share your experience..."
                   required
                   rows={4}
+                  maxLength={2000}
                   value={newReview.comment}
                   onChange={(e) => setNewReview((p) => ({ ...p, comment: e.target.value }))}
                   className="w-full border border-border bg-card px-4 py-3 text-sm focus:outline-none focus:border-gold-dark resize-none"
                 />
-                <button type="submit" className="btn-gold">
-                  Submit Review
+                <button type="submit" disabled={submitting} className="btn-gold disabled:opacity-50">
+                  {submitting ? "Submitting..." : "Submit Review"}
                 </button>
               </form>
             )}

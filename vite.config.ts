@@ -13,6 +13,7 @@ export default defineConfig({
   },
   plugins: [
     TanStackRouterVite({
+      autoCodeSplitting: true,
       // Auto-generate routeTree.gen.ts from src/routes/
       routesDirectory: "./src/routes",
       generatedRouteTree: "./src/routeTree.gen.ts",

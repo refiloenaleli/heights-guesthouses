@@ -1,8 +1,32 @@
-@import url("https://fonts.googleapis.com/css2?family=Angle&family=Estarossa&family=Inter:wght@300;400;500;600;700&family=Lato:wght@300;400;500;700&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
 
 @custom-variant dark (&:is(.dark *));
+
+@font-face {
+  font-family: "Cormorant Garamond";
+  src: url("/Fonts/Cormorant_Garamond,Lato/Cormorant_Garamond/CormorantGaramond-VariableFont_wght.ttf")
+    format("truetype");
+  font-style: normal;
+  font-weight: 300 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/Fonts/Cormorant_Garamond,Lato/Lato/Lato-Regular.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Lato";
+  src: url("/Fonts/Cormorant_Garamond,Lato/Lato/Lato-Bold.ttf") format("truetype");
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+}
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -53,8 +77,8 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --font-heading: "Angle", Georgia, serif;
-  --font-accent: "Angle", Georgia, serif;
+  --font-heading: "Cormorant Garamond", Georgia, serif;
+  --font-accent: "Cormorant Garamond", Georgia, serif;
   --font-body: "Lato", system-ui, sans-serif;
 }
 
@@ -157,7 +181,8 @@
     background-image: radial-gradient(oklch(0.32 0.02 50 / 4%) 0.55px, transparent 0.55px);
     background-size: 8px 8px;
     color: rgb(248 250 252);
-    font-family: "Inter", "Lato", system-ui, sans-serif;
+    font-family: "Lato", system-ui, sans-serif;
+    font-size: 16px;
     -webkit-font-smoothing: antialiased;
     @apply antialiased selection:bg-amber-500/30 selection:text-amber-200;
   }
@@ -168,7 +193,7 @@
   h4,
   h5,
   h6 {
-    font-family: "Angle", Georgia, serif;
+    font-family: "Cormorant Garamond", Georgia, serif;
     letter-spacing: 0.02em;
   }
 
@@ -227,7 +252,7 @@
 
   .section-label {
     font-family: var(--font-body);
-    font-size: 0.7rem;
+    font-size: 12px;
     letter-spacing: 0.25em;
     text-transform: uppercase;
     color: var(--color-gold-dark);
@@ -345,7 +370,7 @@
 
     .home-hero-copy p {
       margin-bottom: 8px;
-      font-size: 0.64rem;
+      font-size: 12px;
       line-height: 1.25;
     }
 
@@ -356,7 +381,7 @@
 
     .home-hero-copy > div:last-child a {
       padding: 0.4rem 0.75rem;
-      font-size: 0.55rem;
+      font-size: 12px;
     }
 
     .photo-hero:has(.photo-hero-image) {
@@ -386,12 +411,12 @@
     .photo-hero:has(.photo-hero-image) .photo-hero-content p {
       margin-top: 4px;
       margin-bottom: 0;
-      font-size: 0.62rem;
+      font-size: 12px;
       line-height: 1.25;
     }
 
     .photo-hero:has(.photo-hero-image) .photo-hero-content .section-label {
-      font-size: 0.48rem;
+      font-size: 12px;
       letter-spacing: 0.12em;
     }
 
@@ -436,7 +461,7 @@
   .admin-dashboard-container {
     background-color: #0c0f0e;
     color: #f1f5f9;
-    font-family: "Inter", "Lato", sans-serif;
+    font-family: "Lato", sans-serif;
   }
 
   .admin-panel-card {
@@ -446,7 +471,9 @@
     border: 1px solid rgba(255, 255, 255, 0.05);
     box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.4);
     border-radius: 0.5rem;
-    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+    transition:
+      border-color 0.3s ease,
+      box-shadow 0.3s ease;
   }
 
   .admin-panel-card:hover {
@@ -491,7 +518,9 @@
     align-items: center;
     cursor: pointer;
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
-    transition: transform 0.2s ease, filter 0.2s ease;
+    transition:
+      transform 0.2s ease,
+      filter 0.2s ease;
   }
 
   .booking-bar-base:hover {
@@ -537,7 +566,9 @@
     border-radius: 4px;
     padding: 0.5rem 0.75rem;
     font-size: 0.875rem;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    transition:
+      border-color 0.2s ease,
+      box-shadow 0.2s ease;
   }
 
   .admin-input-field:focus {
@@ -564,11 +595,22 @@
   button {
     -webkit-tap-highlight-color: transparent;
   }
+
+  .admin-dashboard :is(button, input, select) {
+    min-height: 44px;
+  }
 }
-/* Hide any Lovable branding */
-#lovable-badge,
-[data-lovable-badge],
-.lovable-badge,
-[class*="lovable"] {
-  display: none !important;
+
+[class~="text-[8px]"],
+[class~="text-[9px]"],
+[class~="text-[10px]"],
+[class~="text-[11px]"] {
+  font-size: 12px !important;
+}
+
+html,
+body,
+#root {
+  max-width: 100%;
+  overflow-x: clip;
 }

@@ -1,19 +1,19 @@
 import type { GuestHouse } from "@/lib/guest-house-context";
-import ghCoupleRoom from "@/assets/gh-couple-room.jpg";
-import ghDining from "@/assets/gh-dining.jpg";
-import ghExterior from "@/assets/gh-exterior.jpg";
-import ghOutdoorDining from "@/assets/gh-outdoor-dining.jpg";
-import ghSharingRoom from "@/assets/gh-sharing-room.jpg";
-import ghSingleRoom from "@/assets/gh-single-room.jpg";
-import ghStaircase from "@/assets/gh-staircase.jpg";
-import nhCoupleRoom from "@/assets/nh-couple-room.jpg";
-import nhDining1 from "@/assets/nh-dining1.jpg";
-import nhDining2 from "@/assets/nh-dining2.jpg";
-import nhExterior1 from "@/assets/nh-exterior1.jpg";
-import nhExterior2 from "@/assets/nh-exterior2.jpg";
-import nhExterior3 from "@/assets/nh-exterior3.jpg";
-import nhSharingRoom from "@/assets/nh-sharing-room.jpg";
-import nhSingleRoom from "@/assets/nh-single-room.jpg";
+import ghCoupleRoom from "@/assets/gh-couple-room.webp";
+import ghDining from "@/assets/gh-dining.webp";
+import ghExterior from "@/assets/gh-exterior.webp";
+import ghOutdoorDining from "@/assets/gh-outdoor-dining.webp";
+import ghSharingRoom from "@/assets/gh-sharing-room.webp";
+import ghSingleRoom from "@/assets/gh-single-room.webp";
+import ghStaircase from "@/assets/gh-staircase.webp";
+import nhCoupleRoom from "@/assets/nh-couple-room.webp";
+import nhDining1 from "@/assets/nh-dining1.webp";
+import nhDining2 from "@/assets/nh-dining2.webp";
+import nhExterior1 from "@/assets/nh-exterior1.webp";
+import nhExterior2 from "@/assets/nh-exterior2.webp";
+import nhExterior3 from "@/assets/nh-exterior3.webp";
+import nhSharingRoom from "@/assets/nh-sharing-room.webp";
+import nhSingleRoom from "@/assets/nh-single-room.webp";
 
 export type PropertyGalleryImage = {
   key: string;
